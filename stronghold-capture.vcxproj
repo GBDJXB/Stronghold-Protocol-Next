@@ -49,15 +49,19 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="$(RepositoryRoot)\src\main.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\click.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\core.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\worker.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\wgc.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\archive.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\windows.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\click_tests.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="$(RepositoryRoot)\include\stronghold\capture.hpp" />
+    <ClInclude Include="$(RepositoryRoot)\include\stronghold\click.hpp" />
+    <ClInclude Include="$(RepositoryRoot)\src\test_support.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

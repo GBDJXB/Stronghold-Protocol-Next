@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include "test_support.hpp"
 
 #include <Windows.h>
 #include <wincodec.h>
@@ -8,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <limits>
@@ -17,24 +19,10 @@
 
 namespace stronghold {
 namespace {
-int checks = 0;
-void expect(bool condition, const char* message) {
-    ++checks;
-    if (!condition) throw Error("test_failed", message);
-}
-template<class F> void expect_error(const std::string& code, F action) {
-    try { action(); } catch (const Error& e) { expect(e.code == code, "Unexpected error classification."); return; }
-    throw Error("test_failed", "Expected failure was accepted.");
-}
-Window fixture_window(int width = 160, int height = 90) {
-    Window w;
-    w.hwnd = 123; w.pid = 456; w.process_created = 133000000000000000;
-    w.executable = "C:\\测试\\Arknights.exe"; w.title = "明日方舟"; w.class_name = "UnityWndClass";
-    w.left = -5; w.top = 20; w.width = width; w.height = height;
-    w.visible = true; w.foreground = false; w.partly_offscreen = false;
-    w.identity_verified = true; w.opacity = "opaque"; w.visibility = "clear";
-    return w;
-}
+using test_support::checks;
+using test_support::expect;
+using test_support::expect_error;
+using test_support::fixture_window;
 Frame fixture_frame(const Window& w) {
     Frame f{w.width, w.height, std::vector<std::uint8_t>(pixel_bytes(w.width, w.height))};
     f.source_time_100ns = monotonic_100ns();
@@ -281,6 +269,7 @@ int run_tests(const fs::path& executable) {
     for (auto& job : admission_jobs) job.get();
     expect(admitted == 1, "Concurrent admission allowed more than one capture.");
 
+    test_click_workflow();
     for (const auto dimensions : {std::pair{160, 90}, std::pair{120, 90}, std::pair{113, 71}}) {
         const auto source = fixture_window(dimensions.first, dimensions.second);
         auto sample = capture_once(source, "wgc", unchanged,
