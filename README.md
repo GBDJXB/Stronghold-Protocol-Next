@@ -12,6 +12,12 @@
 
 `-Test` 执行合成图、模拟窗口状态和工作进程监督的离线检查，不读取屏幕或操作游戏；脚本还独立解析 10 份合成归档的 JSON。检查素材保存在 `build/` 下，命令结束时会显示目录。该检查不等价于实机截图验收。构建输出及默认截图目录 `captures/` 被 Git 忽略。
 
+可在本地启用提交前检查。Hook 先检查暂存区的空白错误，再构建当前工作树并运行同一套离线测试。
+
+```powershell
+git config --local core.hooksPath .githooks
+```
+
 WGC 支持性探测：
 
 ```powershell
