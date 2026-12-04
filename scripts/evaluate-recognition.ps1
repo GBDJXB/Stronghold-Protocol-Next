@@ -144,7 +144,11 @@ if ($curatedCount -eq 2) {
     }
 }
 $rows = foreach ($record in $selectedRecords) {
-    $text = & $Executable analyze-archive --archive $record.archive_directory --maa-root $MaaRoot
+    # PowerShell decodes native output with [Console]::OutputEncoding, which is the
+    # OEM code page unless the console is UTF-8. analyze-archive writes UTF-8 JSON.
+    $previousOutputEncoding = [Console]::OutputEncoding
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    try { $text = & $Executable analyze-archive --archive $record.archive_directory --maa-root $MaaRoot } finally { [Console]::OutputEncoding = $previousOutputEncoding }
     $exitCode = $LASTEXITCODE
     $analysis = ($text -join "`n") | ConvertFrom-Json
     if ($exitCode -ne 0 -or -not $analysis.ok) { throw "Analysis failed for $($record.sample_id): $($text -join ' ')" }

@@ -2,7 +2,11 @@
 param([string]$RepositoryRoot = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
 $exe = Join-Path $RepositoryRoot 'build\x64\Release\stronghold-capture.exe'
-$output = & $exe --self-test
+# PowerShell decodes native output with [Console]::OutputEncoding, which is the
+# OEM code page unless the console is UTF-8. The self-test writes UTF-8 paths.
+$previousOutputEncoding = [Console]::OutputEncoding
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+try { $output = & $exe --self-test } finally { [Console]::OutputEncoding = $previousOutputEncoding }
 if ($LASTEXITCODE -ne 0) { throw "Self-test failed: $output" }
 $result = $output | ConvertFrom-Json
 if (-not $result.ok) { throw "Invalid self-test result: $output" }

@@ -13,7 +13,11 @@ try {
     foreach ($case in @('missing','corrupt','valid')) {
         if($case -eq 'corrupt') { Set-Content -LiteralPath $record -Value '{' -Encoding utf8 }
         if($case -eq 'valid') { $state | ConvertTo-Json -Depth 8 -Compress | Set-Content -LiteralPath $record -Encoding utf8 }
-        $output = & $exe inspect-state --record $record
+        # PowerShell decodes native output with [Console]::OutputEncoding, which is the
+        # OEM code page unless the console is UTF-8. inspect-state writes UTF-8 JSON.
+        $previousOutputEncoding = [Console]::OutputEncoding
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        try { $output = & $exe inspect-state --record $record } finally { [Console]::OutputEncoding = $previousOutputEncoding }
         $exitCode = $LASTEXITCODE
         $result = ($output -join "`n") | ConvertFrom-Json
         if($case -eq 'valid') {
