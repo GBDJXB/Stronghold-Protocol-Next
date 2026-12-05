@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$MaaRoot,
     [Parameter(Mandatory)][string]$Output,
     [ValidateSet('development', 'validation')][string]$Split = 'development',
+    [switch]$HistoricalRegression,
     [string]$Executable = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build\x64\Release\stronghold-capture.exe')
 )
 $ErrorActionPreference = 'Stop'
@@ -13,6 +14,30 @@ $Executable = (Resolve-Path -LiteralPath $Executable).Path
 $MaaRoot = (Resolve-Path -LiteralPath $MaaRoot).Path
 $outputPath = [IO.Path]::GetFullPath($Output)
 if (Test-Path -LiteralPath $outputPath) { throw "Report already exists: $outputPath" }
+$manifestHash = (Get-FileHash -LiteralPath (Join-Path $DatasetDirectory 'manifest.json') -Algorithm SHA256).Hash
+$evaluationPurpose = if ($HistoricalRegression) { 'historical_regression' }
+    elseif ($Split -ceq 'validation') { 'independent_validation' } else { 'development' }
+$retirementReason = $null
+$registryPath = Join-Path (Split-Path -Parent (Split-Path -Parent $DatasetDirectory)) 'evaluation-use.json'
+if (Test-Path -LiteralPath $registryPath) {
+    $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+    if ($null -eq $registry.PSObject.Properties['schema'] -or $registry.schema -ne 1 -or
+        $null -eq $registry.PSObject.Properties['retired_validation_groups']) {
+        throw 'Unsupported evaluation-use registry.'
+    }
+    foreach ($entry in $registry.retired_validation_groups) {
+        if ($null -eq $entry.PSObject.Properties['manifest_sha256'] -or
+            $null -eq $entry.PSObject.Properties['reason'] -or
+            $entry.manifest_sha256 -notmatch '^[0-9a-fA-F]{64}$' -or
+            [string]::IsNullOrWhiteSpace($entry.reason)) { throw 'Invalid evaluation-use registry entry.' }
+        if ($Split -ceq 'validation' -and $entry.manifest_sha256 -ieq $manifestHash) {
+            $retirementReason = $entry.reason
+        }
+    }
+}
+if ($null -ne $retirementReason -and -not $HistoricalRegression) {
+    throw "Validation group is retired; use -HistoricalRegression. $retirementReason"
+}
 
 function Read-Document([string]$Name) {
     Get-Content -LiteralPath (Join-Path $DatasetDirectory $Name) -Raw | ConvertFrom-Json
@@ -157,9 +182,11 @@ $rows = foreach ($record in $selectedRecords) {
     if ($analysis.category -notin @('ordinary_in_game', 'out_of_game', 'loading', 'unknown', 'special_in_game', 'special_setup')) {
         throw "Unrecognized classifier output: $($analysis.category)"
     }
-    # Frozen ticket06 policy resolves supported information/result semantics without changing the dataset.
+    # Current frozen policy rejects loading while preserving its original semantic label and annotation.
+    # Supported information/result semantics resolve without changing the dataset.
     # Other pending special/setup/transition mappings remain unsupported and reject to unknown.
-    $target = if ($null -ne $record.expected_classifier_output) { $record.expected_classifier_output }
+    $target = if ($record.candidate_category -ceq 'loading') { 'unknown' }
+        elseif ($null -ne $record.expected_classifier_output) { $record.expected_classifier_output }
         elseif ($record.candidate_category -ceq 'special_in_game' -and $null -ne $record.PSObject.Properties['category_detail'] -and
             $record.category_detail -match '(information panel|battle-result overlay)$') { 'special_in_game' }
         else { 'unknown' }
@@ -170,34 +197,48 @@ $rows = foreach ($record in $selectedRecords) {
         ($record.candidate_category -in @('loading', 'special_in_game', 'special_setup', 'transition') -or $target -ceq 'unknown')
     [ordered]@{
         sample_id = $record.sample_id; frame_id = $record.frame_id; scene_group = $record.scene_group
-        semantic_category = $record.candidate_category; frozen_target = $target; outcome = $outcome
+        semantic_category = $record.candidate_category
+        original_expected_classifier_output = $record.expected_classifier_output
+        frozen_target = $target; outcome = $outcome
         frozen_contract_match = $contractMatch
-        independent_evaluation_candidate = $record.use_for_classifier_evaluation
+        evaluation_purpose = $evaluationPurpose
+        original_use_for_model_development = $record.use_for_model_development
+        original_use_for_classifier_evaluation = $record.use_for_classifier_evaluation
+        independent_evaluation_candidate = (-not $HistoricalRegression -and $Split -ceq 'validation' -and $record.use_for_classifier_evaluation)
         eligibility_reason = $record.classifier_evaluation_reason; sample_usage = $record.sample_usage
         unsafe_ordinary_prediction = $unsafeOrdinary; analysis = $analysis
     }
 }
 $eligible = @($rows | Where-Object { $_.independent_evaluation_candidate })
-$counts = foreach ($category in @('ordinary_in_game', 'out_of_game', 'loading', 'unknown', 'special_in_game', 'special_setup', 'transition')) {
-    $group = @($eligible | Where-Object { $_.semantic_category -ceq $category })
-    [ordered]@{
-        category = $category; samples = $group.Count
-        correct = @($group | Where-Object { $_.outcome -ceq 'correct' }).Count
-        rejected = @($group | Where-Object { $_.outcome -ceq 'rejected' }).Count
-        misclassified = @($group | Where-Object { $_.outcome -ceq 'misclassified' }).Count
+function Category-Counts($Records) {
+    foreach ($category in @('ordinary_in_game', 'out_of_game', 'loading', 'unknown', 'special_in_game', 'special_setup', 'transition')) {
+        $group = @($Records | Where-Object { $_.semantic_category -ceq $category })
+        [ordered]@{
+            category = $category; samples = $group.Count
+            correct = @($group | Where-Object { $_.outcome -ceq 'correct' }).Count
+            rejected = @($group | Where-Object { $_.outcome -ceq 'rejected' }).Count
+            misclassified = @($group | Where-Object { $_.outcome -ceq 'misclassified' }).Count
+            frozen_contract_matches = @($group | Where-Object { $_.frozen_contract_match }).Count
+            unsafe_ordinary_predictions = @($group | Where-Object { $_.unsafe_ordinary_prediction }).Count
+        }
     }
 }
+$counts = @(Category-Counts $eligible)
+$regressionCounts = if ($HistoricalRegression) { @(Category-Counts @($rows)) } else { @() }
 $report = [ordered]@{
-    schema = 4; report_producer = 'evaluate-recognition-v4'; split = $Split; created_utc = [DateTime]::UtcNow.ToString('o')
+    schema = 5; report_producer = 'evaluate-recognition-v5'; split = $Split; created_utc = [DateTime]::UtcNow.ToString('o')
+    evaluation_purpose = $evaluationPurpose
+    validation_retirement_reason = $retirementReason
     executable_sha256 = (Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash
-    manifest_sha256 = (Get-FileHash -LiteralPath (Join-Path $DatasetDirectory 'manifest.json') -Algorithm SHA256).Hash
-    mapping_policy = 'ticket06-information-result-v2'
+    manifest_sha256 = $manifestHash
+    mapping_policy = 'ticket06-information-result-v6-conservative-loading-unknown'
     selection_policy = $selectionPolicy
-    scope = '1920x1200 offline archives; supported information/result views map to special_in_game; loading and other pending special/setup/transition mappings reject to unknown. Counts are frames, not independent scenes.'
+    scope = '1920x1200 offline archives; current frozen contract maps loading to unknown regardless of historical expected output, preserving original annotation and semantic category; supported information/result views map to special_in_game; other pending special/setup/transition mappings reject to unknown. Unknown predictions for semantic loading remain rejected, not correct. Counts are frames, not independent scenes.'
     evaluated_archives = @($rows).Count; external_images_not_analyzed = @(External-Records $selected).Count
     unreviewed_archives_excluded = @($selected.samples | Where-Object { $null -eq $_.candidate_category }).Count
     reviewed_diagnostic_archives_excluded = @($selected.samples | Where-Object { $null -ne $_.candidate_category }).Count - $selectedRecords.Count
     independent_candidate_counts = @($counts)
+    historical_regression_counts = @($regressionCounts)
     unsafe_ordinary_predictions = @($rows | Where-Object { $_.unsafe_ordinary_prediction }).Count
     results = @($rows)
 }
