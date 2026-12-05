@@ -117,6 +117,55 @@ int run_recognition_tests() {
         std::cout << "state: unknown/null immutable history, moved archive and corrupt/missing/version/resource rejection passed\n";
         // Optional real-development fixture: paths supplied explicitly, never a heldout manifest.
         wchar_t sample[32768]{}, maa[32768]{};
+        if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_DECOUPLING",sample,32768)) {
+            if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
+            const auto original=load_capture_archive(sample).capture;
+            auto erase=[](Capture& capture,int left,int top,int right,int bottom,std::uint8_t value=0) {
+                for(int y=top;y<bottom;++y) for(int x=left;x<right;++x) for(int c=0;c<3;++c)
+                    capture.frame.rgb[(y*1920+x)*3+c]=value;
+            };
+            auto unreadable=original;
+            erase(unreadable,790,170,1140,205); // All covenant names, not a replacement legal name.
+            erase(unreadable,970,27,1041,67); // Enemy progress is deliberately unreadable.
+            erase(unreadable,1695,50,1835,160); // Timer fails independently.
+            const auto archive=save_capture(unreadable,root);
+            const auto observed=analyze_capture_archive(archive.directory,maa);
+            if(observed.category!="ordinary_in_game" || observed.stage.status!="unknown" || observed.stage.value ||
+               observed.remaining_time.status!="unknown" || observed.remaining_time.value || observed.funds.value ||
+               observed.source.id!=archive.id || observed.source.capture.frame.rgb!=unreadable.frame.rgb)
+                throw Error("test_failed","Reviewed stable layout lost classification/source or invented fields when content was unreadable");
+            std::cout << "recognition: reviewed stable structure survives unreadable covenant/progress/timer with independent unknown fields passed\n";
+            auto reject=[&](Capture capture,const char* description) {
+                const auto saved_variant=save_capture(capture,root);
+                const auto rejected=analyze_capture_archive(saved_variant.directory,maa);
+                if(rejected.category!="unknown" || rejected.stage.value || rejected.remaining_time.value || rejected.funds.value ||
+                   rejected.source.id!=saved_variant.id)
+                    throw Error("test_failed",std::string("Inappropriate reviewed layout accepted: ")+description);
+            };
+            auto hud_only=unreadable;
+            erase(hud_only,300,220,1660,850);
+            reject(hud_only,"surviving controls with black playfield");
+            erase(hud_only,300,220,1660,850,128);
+            reject(hud_only,"surviving controls with flat playfield");
+            auto missing_control=unreadable;
+            erase(missing_control,1690,860,1920,995);
+            reject(missing_control,"occluded view control");
+            auto missing_structure=unreadable;
+            erase(missing_structure,30,20,140,125);
+            reject(missing_structure,"occluded return control");
+            std::cout << "recognition: reviewed controls over black/flat playfield and occluded key controls rejected\n";
+            wchar_t overlay_path[32768]{};
+            if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_DECOUPLING_OVERLAY",overlay_path,32768)) {
+                const auto overlay=load_capture_archive(overlay_path).capture;
+                if(overlay.frame.width!=1920 || overlay.frame.height!=1200)
+                    throw Error("test_failed","Reviewed overlay requires supported dimensions");
+                auto composite=unreadable;
+                for(int y=220;y<805;++y) for(int x=370;x<1555;++x) for(int channel=0;channel<3;++channel)
+                    composite.frame.rgb[(y*1920+x)*3+channel]=overlay.frame.rgb[(y*1920+x)*3+channel];
+                reject(composite,"reviewed tooltip over otherwise sufficient controls");
+                std::cout << "recognition: reviewed tooltip veto survives unreadable covenant/progress/timer passed\n";
+            }
+        }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_LOADING_OVER_DIFFICULTY",sample,32768)) {
             wchar_t difficulty[32768]{};
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768) ||
@@ -201,7 +250,10 @@ int run_recognition_tests() {
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_UNSUPPORTED",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
             const auto classified=analyze_capture_archive(sample,maa);
-            if(classified.category!="unknown" || classified.funds.status!="unknown" || classified.funds.value) throw Error("test_failed","Unsupported development overlay/transition confirmed a screen or funds value");
+            if(classified.category!="unknown" || classified.funds.status!="unknown" || classified.funds.value ||
+               classified.stage.status!="unknown" || classified.stage.value || classified.remaining_time.status!="unknown" ||
+               classified.remaining_time.value || classified.source.directory!=fs::absolute(sample) || classified.source.id.empty())
+                throw Error("test_failed","Unsupported reviewed overlay/transition confirmed fields or lost its source");
             std::cout << "recognition: development unsupported view rejected passed\n";
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_MENU",sample,32768)) {
@@ -267,6 +319,16 @@ int run_recognition_tests() {
                observed.remaining_time.status!="recognized" || observed.remaining_time.model_sha256.empty() || observed.funds.value)
                 throw Error("test_failed","Combat stage/timer47/funds distinction failed");
             std::cout << "recognition: development combat timer47 and phase passed\n";
+            auto unreadable_progress=observed.source.capture;
+            for(int y=27;y<67;++y) for(int x=970;x<1041;++x) for(int channel=0;channel<3;++channel)
+                unreadable_progress.frame.rgb[(y*1920+x)*3+channel]=0;
+            const auto no_progress_archive=save_capture(unreadable_progress,root);
+            const auto no_progress=analyze_capture_archive(no_progress_archive.directory,maa);
+            if(no_progress.category!="ordinary_in_game" || no_progress.stage.status!="unknown" || no_progress.stage.value ||
+               no_progress.stage.reason!="unreadable_enemy_progress" || no_progress.remaining_time.value!=47 ||
+               no_progress.funds.value || no_progress.source.id!=no_progress_archive.id)
+                throw Error("test_failed","Unreadable enemy progress invented stage or corrupted independent timer/source");
+            std::cout << "recognition: unreadable enemy progress leaves stage unknown and independently reads timer47 passed\n";
             auto unreadable=observed.source.capture;
             for(int y=50;y<160;++y) for(int x=1695;x<1835;++x)
                 for(int channel=0;channel<3;++channel) unreadable.frame.rgb[(y*1920+x)*3+channel]=0;

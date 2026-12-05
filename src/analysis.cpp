@@ -4,6 +4,58 @@
 #include <cmath>
 namespace stronghold {
 namespace {
+// Visibility guards for the reviewed 1920x1200 control layout. These are
+// deterministic, uncalibrated structural heuristics, not category probabilities.
+bool visible_combat_structure(const Frame& frame,std::vector<std::string>& evidence) {
+    auto pixel=[&](int x,int y,int c){return frame.rgb[(static_cast<size_t>(y)*frame.width+x)*3+c];};
+    int return_red=0,counter_white=0,ring_gray=0;
+    for(int y=25;y<120;++y) for(int x=33;x<138;++x)
+        if(pixel(x,y,0)>70 && pixel(x,y,0)>pixel(x,y,1)*2 && pixel(x,y,0)>pixel(x,y,2)*2) ++return_red;
+    for(int y=1025;y<1078;++y) for(int x=1748;x<1798;++x)
+        if(std::min({pixel(x,y,0),pixel(x,y,1),pixel(x,y,2)})>210) ++counter_white;
+    for(int i=0;i<64;++i) {
+        const double angle=i*6.283185307179586/64;
+        const int x=1844+static_cast<int>(61*std::cos(angle)),y=930+static_cast<int>(61*std::sin(angle));
+        const int lo=std::min({pixel(x,y,0),pixel(x,y,1),pixel(x,y,2)});
+        const int hi=std::max({pixel(x,y,0),pixel(x,y,1),pixel(x,y,2)});
+        if(lo>=80 && hi-lo<=35) ++ring_gray;
+    }
+    // Require visible local contrast throughout the playfield, rather than a
+    // surviving HUD above a black, flat, heavily dimmed or covered playfield.
+    int visible_regions=0;
+    for(int top : {320,580}) for(int left : {460,860,1260}) {
+        int bright=0,edges=0;
+        for(int y=top;y<top+180;y+=3) for(int x=left;x<left+180;x+=3) {
+            const int value=(pixel(x,y,0)+pixel(x,y,1)+pixel(x,y,2))/3;
+            const int next=(pixel(x+3,y,0)+pixel(x+3,y,1)+pixel(x+3,y,2))/3;
+            if(value>60) ++bright;
+            if(std::abs(value-next)>12) ++edges;
+        }
+        if(bright>=1800 && edges>=80) ++visible_regions;
+    }
+    evidence.push_back("combat_structure_return_red="+std::to_string(return_red)+";counter_white="+std::to_string(counter_white)+
+        ";view_ring="+std::to_string(ring_gray)+";visible_playfield_regions="+std::to_string(visible_regions));
+    return return_red>=3000 && counter_white>=250 && ring_gray>=48 && visible_regions==6;
+}
+bool transition_flare(const Frame& frame) {
+    // Earlier phase of the same reviewed transition: a compact white bloom in
+    // the gap before the numeric progress crop, rather than the later long bar.
+    int bloom=0;
+    for(int y=35;y<60;++y) for(int x=940;x<970;++x) {
+        const auto at=(static_cast<size_t>(y)*frame.width+x)*3;
+        if(std::min({frame.rgb[at],frame.rgb[at+1],frame.rgb[at+2]})>200) ++bloom;
+    }
+    if(bloom>=50) return true;
+    for(int y=35;y<60;++y) {
+        int bright=0;
+        for(int x=905;x<1020;++x) {
+            const auto at=(static_cast<size_t>(y)*frame.width+x)*3;
+            if(std::min({frame.rgb[at],frame.rgb[at+1],frame.rgb[at+2]})>170) ++bright;
+        }
+        if(bright>=40) return true;
+    }
+    return false;
+}
 // Fixed 1920x1200 TV face geometry: TL, BL, BR, TR. Bilinear quad
 // rectification is deterministic pixel preprocessing, never digit inference.
 Frame timer_face(const Frame& source) {
@@ -40,6 +92,11 @@ Analysis analyze_capture_archive(const fs::path& directory, const fs::path& maa_
     result.evidence.push_back("loading_feedback="+feedback.text+";confidence="+std::to_string(feedback.confidence));
     if(feedback.confidence>=.9 && feedback.text.find("正在提交反馈")!=std::string::npos) {
         result.reason="unsupported_loading_feedback"; return result;
+    }
+    const auto reconnect=recognizer.read(frame,850,1055,330,55);
+    result.evidence.push_back("loading_reconnect="+reconnect.text+";confidence="+std::to_string(reconnect.confidence));
+    if(reconnect.confidence>=.9 && reconnect.text.find("等待重新连接中")!=std::string::npos) {
+        result.reason="unsupported_reconnect_overlay"; return result;
     }
     const auto title = recognizer.read(frame,1535,34,275,46);
     const auto start = recognizer.read(frame,1620,1080,240,65);
@@ -155,19 +212,25 @@ Analysis analyze_capture_archive(const fs::path& directory, const fs::path& maa_
             }
 
         } else {
+            const auto escape=read("combat_escape_control",47,137,80,43);
+            const auto view=read("combat_view_control",1702,928,69,35);
+            const auto phase_animation=read("combat_phase_animation",936,27,112,40);
             const auto progress=read("enemy_progress",970,27,71,40);
-            const auto covenant=read("covenant_label",811,173,55,28);
-            const auto precision=read("covenant_precision",874,171,56,30);
+            if(transition_flare(frame) || (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos)) {
+                result.reason="unsupported_combat_transition_animation"; return result;
+            }
             if(round.text=="回合" && round.confidence>=.95 &&
-               std::regex_match(progress.text,std::regex("[0-9]{1,3}/[0-9]{1,3}")) && progress.confidence>=.95 &&
-               ((covenant.text=="坚守" && covenant.confidence>=.95) ||
-                (precision.text=="精准" && precision.confidence>=.95))) {
-                result.category="ordinary_in_game"; result.reason="combat_text_anchors";
+               escape.text=="ESC" && escape.confidence>=.95 && view.text=="查看" && view.confidence>=.95 &&
+               visible_combat_structure(frame,result.evidence)) {
+                result.category="ordinary_in_game"; result.reason="reviewed_combat_control_and_playfield_structure";
                 const auto waiting=read("waiting_phase",817,1109,378,42);
-                const auto slash=progress.text.find('/');
-                if(std::stoi(progress.text.substr(0,slash))<std::stoi(progress.text.substr(slash+1)))
-                    result.stage={"recognized","combat",progress.confidence,"unfinished_enemy_progress_anchors",progress.text,result.model_sha256,result.dictionary_sha256};
-                else result.stage.reason="completed_enemy_progress_without_phase_anchor";
+                result.stage={"unknown",{},progress.confidence,"unreadable_enemy_progress",progress.text,result.model_sha256,result.dictionary_sha256};
+                if(std::regex_match(progress.text,std::regex("[0-9]{1,3}/[0-9]{1,3}")) && progress.confidence>=.95) {
+                    const auto slash=progress.text.find('/');
+                    if(std::stoi(progress.text.substr(0,slash))<std::stoi(progress.text.substr(slash+1)))
+                        result.stage={"recognized","combat",progress.confidence,"unfinished_enemy_progress_anchors",progress.text,result.model_sha256,result.dictionary_sha256};
+                    else result.stage.reason="completed_enemy_progress_without_phase_anchor";
+                }
                 if(waiting.text=="作战结束,等待队友完成作战" && waiting.confidence>=.95)
                     result.stage={"recognized","waiting",waiting.confidence,"finished_waiting_text",waiting.text,result.model_sha256,result.dictionary_sha256};
                 NeuralTextRecognizer numeric_recognizer(maa_root,TextModel::Characters);
