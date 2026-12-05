@@ -55,6 +55,18 @@ C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold
 
 运行时和模型来自显式指定的可信本地安装，项目不重新分发这些文件。局部检查仍为 `pwsh -File scripts/build.ps1 -TestRecognition`；真实开发正例通过文档列出的环境变量显式选入，默认不读取真实 captures。独立样本评估使用 `scripts/evaluate-recognition.ps1`，开发与验证的用途分离，未知拒识不充当 loading 分类成功。
 
+`scripts/recognition-regression.ps1` 检查识别器的输出是否逐字节不变，用于不应改变行为的重构。基准不放进仓库，因为输出包含本地存档路径和私有样本的识别结果。在 PowerShell 7 会话中运行：
+
+```powershell
+# 记录基准。目标目录已存在时拒绝写入。
+& ./scripts/recognition-regression.ps1 -Record -Baseline <基准目录> -MaaRoot <MAA目录> `
+    -DatasetDirectory <数据集目录1>, <数据集目录2>
+# 用当前构建重跑基准中的每个存档并比较。
+& ./scripts/recognition-regression.ps1 -Compare -Baseline <基准目录> -MaaRoot <MAA目录> [-Report <报告.json>]
+```
+
+比较以退出码和 stdout 字节为准。全部一致时返回 0；有变化时返回 1，并逐个列出变化样本及其顶层字段；参数或环境错误时返回 2。`-DatasetDirectory` 是数组参数，`pwsh -File` 无法传入多个值，所以要在 pwsh 会话中用 `&` 调用。
+
 当前未通过完整识别验收：冻结v7对23张新独立候选首次评估，11正确、11拒识、1误判；说明浮层误报普通局内，完整信息底部拒识，见[最新独立评估](docs/ticket02-isolated-v7-validation-20261116.md)。此前[93张开发／历史回归](docs/classification-decoupling-validation.md)及高置信计时误读记录保留。02／03／05仍未完整验收；分类成功不代表字段正确，阶段／时间／资金不会以旧值补齐。
 
 历史状态持久化与重新读取见 [docs/state-records.md](docs/state-records.md)。

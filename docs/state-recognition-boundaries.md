@@ -201,7 +201,7 @@ CoreFields parse_fields(const Ordinary&, const ScreenObservations&);
 
 ## 建议的迁移顺序
 
-每一步行为不变，都可以单独验证：同一批开发和回归图的逐图输出 JSON 与改动前逐字节一致，即作为回归基准。
+每一步都不改变行为，可以单独验证：用 `scripts/recognition-regression.ps1 -Compare` 对比基准，924 个存档的输出必须全部逐字节一致。基准在仓库外，于 v7 提交 `ebee909` 上记录，覆盖三个数据集的全部存档，包括未标注帧和留出验证组。纳入留出组没有泄漏，因为比较只看输出是否变化，不涉及标签。修 #2、#3、#4 时输出会有预期内的变化，届时应改用 `evaluate-recognition.ps1` 评估，并且不能根据留出组的逐图差异调参。
 
 1. 把文件名与职责对齐：存档读取和 OCR 各自放进独立的头文件和源文件。
 2. 抽出 `observe`，产出 `ScreenObservations`，原函数改为基于它做判断。
