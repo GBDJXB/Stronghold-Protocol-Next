@@ -23,7 +23,7 @@
 
 ### Issue tracker
 
-使用本地 Markdown 管理议题与规格。涉及议题操作时读取 `docs/agents/issue-tracker.md`。
+使用 GitHub Issues 管理议题与规格。涉及议题操作时读取 `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 
