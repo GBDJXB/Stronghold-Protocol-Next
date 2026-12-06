@@ -47,11 +47,11 @@ metadata 使用 schema 2。`source_frame.time` 是 WGC `SystemRelativeTime` 的 
 
 `build\x64\Release\stronghold-capture.exe inspect-archive --archive <存档目录>` 只读检查 schema 2 的 `metadata.json` 与 RGB8 `raw.png`，输出记录标识、尺寸和原始来源元数据。此检查命令不运行分类或字段识别；分析使用 analyze-archive。离线记录一律为 `historical`；元数据中的 `fresh` 仅代表原存档写入时的检查，不表示当前画面。
 
-C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold/recognition.hpp`。局部编译与合成存档检查：`pwsh -File scripts/build.ps1 -TestRecognition`（不会运行 capture worker suite）。格式限制、错误码与验证范围见 [离线存档读取](docs/archive-reader.md)。
+C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold/recognition.hpp`。局部编译与合成存档检查：`pwsh -File scripts/build.ps1 -TestRecognition`（不会运行 capture worker suite）。格式限制、错误码与验证范围见 [离线存档读取](docs/archive-reader.md)。加 `--frame <n>` 时，`--archive` 指解压后的 arkocr 录制器数据包目录，读取其中第 n 帧 JPEG，见 [录制器数据包输入](docs/arkocr-input.md)。
 
 ## 离线画面分析（有限支持）
 
-`build\x64\Release\stronghold-capture.exe analyze-archive --archive <存档目录> --maa-root <可信 MAA 安装绝对路径>` 使用本地 MAA PaddleOCR 神经模型与 ONNX Runtime，读取兼容原图并输出画面类别、文字证据、原始来源及模型/字典指纹。当前支持 1920×1200 的主菜单、难度页、普通休整/战斗/战后等待，以及特殊信息页/结果覆盖层（special_in_game，special_view 为 information/result）。加载分类尚不支持；证据不足画面返回 unknown。所有离线结果保持 historical。具体范围、保守映射、错误边界和开发 TDD 记录见 [画面分析](docs/screen-analysis.md)。
+`build\x64\Release\stronghold-capture.exe analyze-archive --archive <存档目录> --maa-root <可信 MAA 安装绝对路径>` 使用本地 MAA PaddleOCR 神经模型与 ONNX Runtime，读取兼容原图并输出画面类别、文字证据、原始来源及模型/字典指纹。分析按实测的游戏布局规则（缩放取 min(宽/1920, 高/1080)，控件左/中/右与上/中/下停靠）读取各区域，支持宽高比 4:3 到 2558×1343、UI 缩放不低于 0.75 的画面（如 3840×2160、2560×1440、2048×1080、1920×1200、1920×1080、1600×900、1440×1080），要求游戏内「UI缩放设置」为 100、使用默认界面皮肤，见 [录制器数据包输入与参考布局](docs/arkocr-input.md)。识别规则在 1920×1200 上开发，当前支持其中的主菜单、难度页、普通休整/战斗/战后等待，以及特殊信息页/结果覆盖层（special_in_game，special_view 为 information/result）。加载分类尚不支持；证据不足画面返回 unknown。所有离线结果保持 historical。具体范围、保守映射、错误边界和开发 TDD 记录见 [画面分析](docs/screen-analysis.md)。
 
 运行时和模型来自显式指定的可信本地安装，项目不重新分发这些文件。局部检查仍为 `pwsh -File scripts/build.ps1 -TestRecognition`；真实开发正例通过文档列出的环境变量显式选入，默认不读取真实 captures。独立样本评估使用 `scripts/evaluate-recognition.ps1`，开发与验证的用途分离，未知拒识不充当 loading 分类成功。
 

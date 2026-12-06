@@ -1,18 +1,25 @@
 #pragma once
 #include "stronghold/recognition.hpp"
+#include <cstdint>
 #include <memory>
 #include <optional>
 namespace stronghold {
 enum class Anchor { Left, Center, Right };
-struct Region { Anchor anchor; int x, y, width, height; };
+enum class Dock { Top, Middle, Bottom };
+struct Region { Anchor anchor; Dock dock; int x, y, width, height; };
+// Maps 1920x1200 reference regions onto a client frame laid out at scale
+// min(W/1920, H/1080), with spare width and height given to the docked side.
 class ReferenceView {
 public:
     explicit ReferenceView(const Frame& source);
     Frame crop(Region region) const;
 private:
     const Frame* source;
-    double scale, extra;
+    // scale = numerator/denominator; crops work on a grid of 1/(2*denominator) source pixel.
+    std::int64_t numerator, denominator;
 };
+// The supported layouts: UI scale at least 0.75 and aspect between the measured 4:3 and 2558x1343.
+bool supported_layout(int width, int height);
 struct TextObservation { std::string text; double confidence = 0; };
 enum class TextModel { General, Characters };
 // Loads an external MAA recognition model; caller supplies trusted installation root.
@@ -48,7 +55,8 @@ struct Analysis {
     LoadedCapture source;
     std::string category = "unknown", special_view, reason;
     std::vector<std::string> evidence;
-    std::string recognizer_version = "maa-structure-core-special-v7", runtime_version, model_sha256, dictionary_sha256;
+    std::string recognizer_version = "maa-structure-core-special-v8", runtime_version, model_sha256, dictionary_sha256;
 };
+Analysis analyze_capture(LoadedCapture source, const fs::path& maa_root);
 Analysis analyze_capture_archive(const fs::path& directory, const fs::path& maa_root);
 }

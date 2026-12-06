@@ -40,16 +40,48 @@ std::uint64_t parse_hwnd(const std::wstring& text) {
     } catch (const std::invalid_argument&) { throw Error("invalid_argument", "Invalid HWND."); }
       catch (const std::out_of_range&) { throw Error("invalid_argument", "HWND is out of range."); }
 }
+int parse_frame_index(const std::wstring& value) {
+    int index = 0;
+    for (const auto digit : value) {
+        if (digit<L'0' || digit>L'9' || index>(std::numeric_limits<int>::max()-(digit-L'0'))/10)
+            throw Error("invalid_argument", "--frame requires a positive decimal index.");
+        index=index*10+(digit-L'0');
+    }
+    if (index==0) throw Error("invalid_argument", "--frame requires a positive decimal index.");
+    return index;
+}
+struct ArchiveOptions {
+    fs::path archive, maa_root;
+    std::optional<fs::path> state_output;
+    std::optional<int> frame;
+};
+ArchiveOptions parse_archive_options(int argc,wchar_t** argv,bool analyze) {
+    const auto usage=analyze ? "analyze-archive requires --archive <directory> --maa-root <installation>." :
+        "inspect-archive requires --archive <directory>.";
+    ArchiveOptions options;
+    for(int i=2;i<argc;i+=2) {
+        if(i+1>=argc) throw Error("invalid_argument",usage);
+        const std::wstring key=argv[i], value=argv[i+1];
+        if(key==L"--archive" && options.archive.empty() && !value.empty()) options.archive=value;
+        else if(key==L"--frame" && !options.frame) options.frame=parse_frame_index(value);
+        else if(analyze && key==L"--maa-root" && options.maa_root.empty() && !value.empty()) options.maa_root=value;
+        else if(analyze && key==L"--state-output" && !options.state_output) options.state_output=fs::path(value);
+        else throw Error("invalid_argument",usage);
+    }
+    if(options.archive.empty() || (analyze && options.maa_root.empty())) throw Error("invalid_argument",usage);
+    return options;
+}
 void help() {
     std::cout << "stronghold-capture capture --output <directory> [--hwnd <decimal|0xhex>]\n"
         "    [--method auto|wgc]\n"
         "stronghold-capture --check-backend\n"
         "stronghold-capture --self-test\n"
         "stronghold-capture analyze-archive --archive <directory> --maa-root <MAA installation>\n"
-        "    [--state-output <directory>]\n"
+        "    [--state-output <directory>] [--frame <n>]\n"
         "stronghold-capture inspect-state --record <file>\n"
-        "stronghold-capture inspect-archive --archive <directory>\n"
+        "stronghold-capture inspect-archive --archive <directory> [--frame <n>]\n"
         "stronghold-capture --self-test-recognition\n"
+        "With --frame, --archive names an arkocr package directory and n is a 1-based frame index.\n"
         "Captures an opaque, unobscured Arknights client area; focus is not required. No game inputs.\n";
 }
 }
@@ -79,10 +111,10 @@ int wmain(int argc, wchar_t** argv) {
             return 0;
         }
         if (std::wstring(argv[1]) == L"analyze-archive") {
-            if((argc != 6 && argc != 8) || std::wstring(argv[2]) != L"--archive" || std::wstring(argv[4]) != L"--maa-root" || (argc==8 && std::wstring(argv[6])!=L"--state-output"))
-                throw Error("invalid_argument", "analyze-archive requires --archive <directory> --maa-root <installation>.");
-            const auto result = analyze_capture_archive(argv[3],argv[5]);
-            const auto state_file=argc==8?save_state_record(result,argv[7]):fs::path{};
+            const auto options=parse_archive_options(argc,argv,true);
+            const auto result=options.frame ? analyze_capture(load_arkocr_frame(options.archive,*options.frame),options.maa_root) :
+                analyze_capture_archive(options.archive,options.maa_root);
+            const auto state_file=options.state_output ? save_state_record(result,*options.state_output) : fs::path{};
             std::cout << "{\"ok\":true,\"frame_id\":" << quote_json(result.source.id)
                 << ",\"state_record\":" << (state_file.empty()?"null":quote_json(utf8(state_file.wstring())))
                 << ",\"directory\":" << quote_json(utf8(result.source.directory.wstring()))
@@ -126,9 +158,8 @@ int wmain(int argc, wchar_t** argv) {
             std::cout << "{\"ok\":true,\"state\":" << state_json << "}\n"; return 0;
         }
         if (std::wstring(argv[1]) == L"inspect-archive") {
-            if(argc != 4 || std::wstring(argv[2]) != L"--archive" || std::wstring(argv[3]).empty())
-                throw Error("invalid_argument", "inspect-archive requires --archive <directory>.");
-            const auto loaded = load_capture_archive(argv[3]);
+            const auto options=parse_archive_options(argc,argv,false);
+            const auto loaded=options.frame ? load_arkocr_frame(options.archive,*options.frame) : load_capture_archive(options.archive);
             const auto& c = loaded.capture;
             std::cout << "{\"ok\":true,\"frame_id\":" << quote_json(loaded.id)
                 << ",\"directory\":" << quote_json(utf8(loaded.directory.wstring()))

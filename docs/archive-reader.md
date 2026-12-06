@@ -1,6 +1,6 @@
 # 离线截图存档读取
 
-入口：`load_capture_archive(directory)` 与 `inspect-archive --archive <directory>`。读取 schema 2 的原始 packed RGB8 PNG，不缩放、不裁剪、不重编码、不修改存档。返回 `frame_id`、完整 `Capture` 来源与 RGB 像素，以及原始 UTF-8 JSON（保留 archive-time metrics）。目录可重命名；关联键是元数据内的 `frame_id`。
+入口：`load_capture_archive(directory)` 与 `inspect-archive --archive <directory>`。读取 schema 2 的原始 packed RGB8 PNG，不缩放、不裁剪、不重编码、不修改存档。返回 `frame_id`、完整 `Capture` 来源与 RGB 像素，以及原始 UTF-8 JSON（保留 archive-time metrics）。目录可重命名；关联键是元数据内的 `frame_id`。arkocr 录制器数据包的单帧 JPEG 由 `load_arkocr_frame` 读取，见 [录制器数据包输入](arkocr-input.md)。
 
 请求 UTC (`request_start/end`) 与 WGC QPC (`source_frame.time`) 分开保留。QPC 字符串按 int64 精确解析，`process_created` 按 uint64 精确解析。离线读取不能利用这些 QPC 或原有 `frame_freshness` 判断当前新鲜度。CLI 显式输出 `observation_status: historical`。
 
