@@ -1,13 +1,234 @@
 #include "stronghold/recognition.hpp"
 #include "stronghold/analysis.hpp"
 #include "stronghold/state.hpp"
+#include <cstdlib>
+#include <array>
 #include <fstream>
 #include <iostream>
 #include <Windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Data.Json.h>
 
 namespace stronghold {
+namespace {
+void test_arkocr(const fs::path& root,const fs::path& png) {
+    using Microsoft::WRL::ComPtr;
+    auto check_hr=[](HRESULT result) { if(FAILED(result)) throw Error("test_failed","WIC synthetic image encoding failed"); };
+    const auto initialized=RoInitialize(RO_INIT_MULTITHREADED);
+    if(initialized!=RPC_E_CHANGED_MODE) check_hr(initialized);
+    struct Apartment { bool owned; ~Apartment(){ if(owned) { winrt::clear_factory_cache(); RoUninitialize(); } } } apartment{SUCCEEDED(initialized)};
+    auto write_jpeg=[&](const fs::path& path,int width,int height,const std::array<std::uint8_t,3>& color) {
+        ComPtr<IWICImagingFactory> factory;
+        check_hr(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
+        ComPtr<IWICStream> stream; check_hr(factory->CreateStream(&stream));
+        check_hr(stream->InitializeFromFilename(path.c_str(),GENERIC_WRITE));
+        ComPtr<IWICBitmapEncoder> encoder; check_hr(factory->CreateEncoder(GUID_ContainerFormatJpeg,nullptr,&encoder));
+        check_hr(encoder->Initialize(stream.Get(),WICBitmapEncoderNoCache));
+        ComPtr<IWICBitmapFrameEncode> frame; ComPtr<IPropertyBag2> properties;
+        check_hr(encoder->CreateNewFrame(&frame,&properties)); check_hr(frame->Initialize(properties.Get()));
+        check_hr(frame->SetSize(width,height)); WICPixelFormatGUID pixel_format=GUID_WICPixelFormat24bppBGR;
+        check_hr(frame->SetPixelFormat(&pixel_format));
+        if(pixel_format!=GUID_WICPixelFormat24bppBGR) throw Error("test_failed","WIC encoder changed synthetic BGR format");
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width)*height*3);
+        for(std::size_t i=0;i<pixels.size();i+=3) {
+            pixels[i]=color[2]; pixels[i+1]=color[1]; pixels[i+2]=color[0];
+        }
+        check_hr(frame->WritePixels(height,width*3,static_cast<UINT>(pixels.size()),pixels.data()));
+        check_hr(frame->Commit()); check_hr(encoder->Commit());
+    };
+    auto write_text=[](const fs::path& path,const std::string& value) {
+        std::ofstream output(path,std::ios::binary|std::ios::trunc); output<<value;
+        if(!output) throw Error("test_failed","Cannot write synthetic arkocr fixture");
+    };
+    const auto package=root/L"arkocr-20261205T094254Z-10fca733d995";
+    fs::create_directories(package/L"frames");
+    const std::string package_id="arkocr-20261205T094254Z-10fca733d995";
+    const auto manifest=[&](const std::string& schema="arkocr-package/2") {
+        return std::string("{\"schema\":\"")+schema+"\",\"package_id\":\""+package_id+
+            "\",\"recorder_version\":\"0.2.0\",\"started_at_utc\":\"2026-12-05T09:42:54.256Z\",\"finished_at_utc\":\"2026-12-05T09:54:47.813Z\",\"recovered\":false,\"frame_count\":2,\"capture\":{\"interval_ms\":2000,\"dedupe\":\"exact\",\"format\":\"jpeg_q95_444\",\"region\":\"client\",\"cursor\":false},\"os_version\":\"10.0.26100\",\"game\":{\"exe_name\":\"Arknights.exe\",\"title\":\"Synthetic\",\"class_name\":\"UnityWndClass\"},\"client_sizes\":[{\"width\":64,\"height\":36,\"frames\":2}]}";
+    };
+    const auto frame_json=[](int index,int width,int height,const char* ticks) {
+        return std::string("{\"index\":")+std::to_string(index)+",\"captured_at_utc\":\"2026-12-05T09:42:5"+
+            std::to_string(index)+".261Z\",\"source_time_100ns\":\""+ticks+"\",\"client\":{\"width\":"+
+            std::to_string(width)+",\"height\":"+std::to_string(height)+"},\"window\":{\"width\":"+
+            std::to_string(width)+",\"height\":"+std::to_string(height)+"},\"dpi\":96}";
+    };
+    const auto manifest_json=manifest();
+    const auto first_json=frame_json(1,64,36,"247599596817"), second_json=frame_json(2,64,36,"247599796817");
+    write_text(package/L"manifest.json"," \r\n{\r\n"+manifest_json.substr(1)+"\t\r\n");
+    write_text(package/L"frames/000001.json","\t{\n"+first_json.substr(1)+"\r ");
+    write_text(package/L"frames/000002.json",second_json);
+    const std::array<std::uint8_t,3> first_color{180,70,35},second_color{25,150,210};
+    write_jpeg(package/L"frames/000001.jpg",64,36,first_color);
+    write_jpeg(package/L"frames/000002.jpg",64,36,second_color);
+    const auto first=load_arkocr_frame(package,1),second=load_arkocr_frame(package,2);
+    auto near_color=[](const Frame& frame,const std::array<std::uint8_t,3>& color) {
+        if(frame.width!=64||frame.height!=36||frame.rgb.size()!=64*36*3) return false;
+        for(int channel=0;channel<3;++channel)
+            if(std::abs(static_cast<int>(frame.rgb[channel])-color[channel])>8) return false;
+        return true;
+    };
+    if(first.id!=package_id+"/000001"||second.id!=package_id+"/000002"||!near_color(first.capture.frame,first_color)||
+       !near_color(second.capture.frame,second_color)||first.capture.frame.source_time_100ns!=247599596817LL||
+       second.capture.frame.source_time_100ns!=247599796817LL||first.format!=ArchiveFormat::ArkocrFrame||
+       second.format!=ArchiveFormat::ArkocrFrame)
+        throw Error("test_failed","Arkocr frames lost identity, RGB, size, timestamp, or format");
+    auto check_metadata=[&](const LoadedCapture& loaded,int index,const std::string& expected_frame) {
+        const auto metadata=winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(wide(loaded.metadata_json)));
+        const auto expected="{\"source_format\":\"arkocr-package/2\",\"frame_index\":"+std::to_string(index)+
+            ",\"manifest\":{  "+manifest_json.substr(1)+",\"frame\":"+expected_frame+"}";
+        if(loaded.metadata_json!=expected || metadata.GetNamedObject(L"manifest").GetNamedString(L"package_id")!=winrt::to_hstring(package_id) ||
+           metadata.GetNamedObject(L"frame").GetNamedNumber(L"index")!=index)
+            throw Error("test_failed","Arkocr metadata did not preserve both source JSON files");
+    };
+    check_metadata(first,1,"{ "+first_json.substr(1));
+    check_metadata(second,2,second_json);
+    if(first.directory!=fs::absolute(package) || first.capture.method!="arkocr" ||
+       first.capture.requested_at!="2026-12-05T09:42:51.261Z" || first.capture.completed_at!=first.capture.requested_at ||
+       first.capture.window.width!=64 || first.capture.window.height!=36 || first.capture.window.title!="Synthetic" ||
+       first.capture.window.executable!="Arknights.exe" || first.capture.window.class_name!="UnityWndClass")
+        throw Error("test_failed","Arkocr frame lost capture or game metadata");
+    std::cout << "recognition: synthetic arkocr JPEG frames preserve RGB and provenance passed\n";
+    auto arkocr_error=[&](const char* code,auto action) {
+        try { action(); } catch(const Error& e) { if(e.code==code) return; throw Error("test_failed",std::string("Expected ")+code+", received "+e.code); }
+        throw Error("test_failed",std::string("Expected ")+code);
+    };
+    arkocr_error("invalid_argument",[&]{load_arkocr_frame(package,0);});
+    arkocr_error("invalid_argument",[&]{load_arkocr_frame(package,3);});
+    std::cout << "recognition: arkocr frame index bounds passed\n";
+    const auto frame_path=package/L"frames/000001.json";
+    write_text(frame_path,frame_json(2,64,36,"247599596817"));
+    arkocr_error("archive_metadata_invalid",[&]{load_arkocr_frame(package,1);});
+    std::cout << "recognition: arkocr frame index mismatch rejection passed\n";
+    write_text(frame_path,frame_json(1,63,36,"247599596817"));
+    arkocr_error("archive_image_dimensions",[&]{load_arkocr_frame(package,1);});
+    write_text(frame_path,frame_json(1,64,36,"247599596817"));
+    std::cout << "recognition: arkocr JPEG dimension mismatch rejection passed\n";
+    fs::copy_file(png,package/L"frames/000001.jpg",fs::copy_options::overwrite_existing);
+    arkocr_error("archive_image_invalid",[&]{load_arkocr_frame(package,1);});
+    std::cout << "recognition: arkocr PNG container rejection passed\n";
+    fs::remove(package/L"manifest.json");
+    arkocr_error("archive_metadata_missing",[&]{load_arkocr_frame(package,1);});
+    std::cout << "recognition: arkocr missing manifest rejection passed\n";
+    write_text(package/L"manifest.json",manifest("arkocr-package/1"));
+    arkocr_error("archive_version",[&]{load_arkocr_frame(package,1);});
+    std::cout << "recognition: arkocr unsupported manifest schema rejection passed\n";
+    auto unsupported_format=manifest();
+    unsupported_format.replace(unsupported_format.find("jpeg_q95_444"),12,"png");
+    write_text(package/L"manifest.json",unsupported_format);
+    arkocr_error("archive_version",[&]{load_arkocr_frame(package,1);});
+    std::cout << "recognition: arkocr unsupported manifest format rejection passed\n";
+    auto arkocr_analysis=analyze_capture(first,{});
+    if(arkocr_analysis.reason!="unsupported_dimensions"||arkocr_analysis.source.id!=first.id||
+       arkocr_analysis.source.metadata_json!=first.metadata_json||arkocr_analysis.source.capture.frame.rgb!=first.capture.frame.rgb)
+        throw Error("test_failed","Unsupported arkocr dimensions lost analysis provenance");
+    std::cout << "recognition: undersized arkocr analysis retains provenance passed\n";
+    for(const auto [width,height] : {std::pair{1280,720},std::pair{1360,768},std::pair{1280,800},std::pair{1280,960},
+                                     std::pair{1024,768},std::pair{1439,1080},std::pair{2560,1080},std::pair{2560,1343}}) {
+        auto sized=first; sized.capture.frame={width,height,std::vector<std::uint8_t>(static_cast<size_t>(width)*height*3)};
+        if(analyze_capture(sized,{}).reason!="unsupported_dimensions") throw Error("test_failed","Unsupported window size was analyzed");
+    }
+    for(const auto [width,height] : {std::pair{1440,1080},std::pair{1600,900},std::pair{1600,1200},std::pair{1920,1080},
+                                     std::pair{2048,1080},std::pair{2558,1343},std::pair{3840,2160}}) {
+        auto sized=first; sized.capture.frame={width,height,std::vector<std::uint8_t>(static_cast<size_t>(width)*height*3)};
+        // Without an MAA root, passing the size gate surfaces as the model error.
+        arkocr_error("recognition_model",[&]{analyze_capture(sized,{});});
+    }
+    std::cout << "recognition: window sizes below UI scale 0.75 or outside 4:3-2558x1343 rejected passed\n";
+    const auto output=root/L"arkocr-state-must-not-exist";
+    arkocr_error("state_source_unsupported",[&]{save_state_record(arkocr_analysis,output);});
+    if(fs::exists(output)) throw Error("test_failed","Unsupported arkocr state created output files");
+    std::cout << "recognition: arkocr state persistence rejected before filesystem writes passed\n";
+}
+}
 int run_recognition_tests() {
     try {
+        {
+            Frame source; source.width=1920; source.height=1200;
+            source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
+            for(std::size_t i=0;i<static_cast<std::size_t>(source.width)*source.height;++i) {
+                source.rgb[i*3]=static_cast<std::uint8_t>(i);
+                source.rgb[i*3+1]=static_cast<std::uint8_t>(i>>8);
+                source.rgb[i*3+2]=static_cast<std::uint8_t>(i>>16);
+            }
+            const ReferenceView view(source);
+            for(const auto anchor : {Anchor::Left,Anchor::Center,Anchor::Right})
+            for(const auto dock : {Dock::Top,Dock::Middle,Dock::Bottom}) {
+                const auto crop=view.crop({anchor,dock,123,456,37,29});
+                if(crop.width!=37 || crop.height!=29 || crop.rgb.size()!=37*29*3)
+                    throw Error("test_failed","ReferenceView changed the requested crop shape");
+                for(int y=0;y<crop.height;++y) for(int x=0;x<crop.width*3;++x)
+                    if(crop.rgb[static_cast<std::size_t>(y)*crop.width*3+x] != source.rgb[(static_cast<std::size_t>(y+456)*source.width+123)*3+x])
+                        throw Error("test_failed","ReferenceView changed a 1920x1200 source pixel");
+            }
+            std::cout << "recognition: ReferenceView exact pixels for all anchors passed\n";
+        }
+        {
+            // 2558x1343 is height-bound: scale 1343/1080, 137 spare columns and -120 spare rows.
+            Frame source; source.width=2558; source.height=1343;
+            source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
+            const std::array<Region,3> regions{{
+                {Anchor::Right,Dock::Top,1748,125,50,53}, {Anchor::Left,Dock::Bottom,100,1025,50,53}, {Anchor::Center,Dock::Middle,900,700,50,53}
+            }};
+            const std::array<std::array<std::uint8_t,3>,3> colors{{{220,30,40},{20,210,50},{30,60,230}}};
+            const double scale=1343/1080.0, spare_x=2558/scale-1920, spare_y=1343/scale-1200;
+            const std::array<double,3> offsets_x{{spare_x,0.0,spare_x/2}}, offsets_y{{0.0,spare_y,spare_y/2}};
+            for(std::size_t i=0;i<regions.size();++i) {
+                const auto& region=regions[i];
+                const int left=static_cast<int>((region.x+offsets_x[i])*scale)+1;
+                const int right=static_cast<int>((region.x+offsets_x[i]+region.width)*scale)-1;
+                const int top=static_cast<int>((region.y+offsets_y[i])*scale)+1;
+                const int bottom=static_cast<int>((region.y+offsets_y[i]+region.height)*scale)-1;
+                for(int y=top;y<bottom;++y) for(int x=left;x<right;++x)
+                    std::copy(colors[i].begin(),colors[i].end(),source.rgb.begin()+(static_cast<std::size_t>(y)*source.width+x)*3);
+            }
+            const ReferenceView view(source);
+            for(std::size_t i=0;i<regions.size();++i) {
+                const auto region=regions[i]; const auto crop=view.crop(region);
+                if(crop.width!=region.width || crop.height!=region.height ||
+                   crop.rgb.size()!=static_cast<std::size_t>(region.width)*region.height*3)
+                    throw Error("test_failed","ReferenceView changed the requested scaled crop shape");
+                for(int y=2;y<crop.height-2;++y) for(int x=2;x<crop.width-2;++x)
+                    for(int channel=0;channel<3;++channel)
+                        if(crop.rgb[(static_cast<std::size_t>(y)*crop.width+x)*3+channel]!=colors[i][channel])
+                            throw Error("test_failed","ReferenceView missed a scaled anchored solid region");
+                for(const auto anchor : {Anchor::Left,Anchor::Center,Anchor::Right})
+                for(const auto dock : {Dock::Top,Dock::Middle,Dock::Bottom}) if(anchor!=region.anchor || dock!=region.dock) {
+                    const auto wrong_crop=view.crop({anchor,dock,region.x,region.y,region.width,region.height});
+                    if(wrong_crop.width!=crop.width || wrong_crop.height!=crop.height || wrong_crop.rgb.size()!=crop.rgb.size())
+                        throw Error("test_failed","ReferenceView changed crop shape with anchor");
+                    for(auto value:wrong_crop.rgb) if(value) throw Error("test_failed","Anchored region appeared at the wrong anchor or dock");
+                }
+            }
+            std::cout << "recognition: ReferenceView scaled horizontal anchors and vertical docks passed\n";
+        }
+        {
+            // 2560x1440 has scale 4/3: reference pixel (0,0) covers 1/16 of source pixel (1,1).
+            Frame source; source.width=2560; source.height=1440;
+            source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
+            const auto corner_pixel=(static_cast<std::size_t>(source.width)+1)*3;
+            source.rgb[corner_pixel]=180;
+            source.rgb[corner_pixel+1]=90;
+            source.rgb[corner_pixel+2]=45;
+            const auto fractional=ReferenceView(source).crop({Anchor::Left,Dock::Top,0,0,1,1});
+            if(fractional.width!=1 || fractional.height!=1 || fractional.rgb!=std::vector<std::uint8_t>{11,6,3})
+                throw Error("test_failed","ReferenceView fractional coverage or rounding changed");
+            std::cout << "recognition: ReferenceView fractional area weighting passed\n";
+        }
+        {
+            Frame source; source.width=1920; source.height=1200;
+            source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
+            bool rejected=false;
+            try { ReferenceView(source).crop({Anchor::Left,Dock::Top,1919,1199,2,2}); }
+            catch(const Error& e) {
+                if(e.code!="recognition_input") throw Error("test_failed",std::string("Expected recognition_input, received ")+e.code);
+                rejected=true;
+            }
+            if(!rejected) throw Error("test_failed","ReferenceView accepted an out-of-frame footprint");
+            std::cout << "recognition: ReferenceView rejects out-of-frame footprints passed\n";
+        }
         const auto root = fs::temp_directory_path() / wide("recognition-" + unique_id());
         struct Cleanup { fs::path p; ~Cleanup(){ std::error_code ec; fs::remove_all(p, ec); } } cleanup{root};
         Capture c;
@@ -24,6 +245,7 @@ int run_recognition_tests() {
             loaded.capture.frame.width != 2 || loaded.capture.frame.height != 1 || loaded.capture.frame.source_time_100ns != 1)
             throw Error("test_failed", "Archive did not preserve RGB pixels and source association");
         std::cout << "recognition: RGB archive and provenance passed\n";
+        test_arkocr(root,saved.directory / L"raw.png");
         auto observation = analyze_capture_archive(saved.directory, {});
         if(observation.category != "unknown" || observation.source.id != saved.id ||
            observation.source.capture.frame.rgb != c.frame.rgb || observation.reason != "unsupported_dimensions")

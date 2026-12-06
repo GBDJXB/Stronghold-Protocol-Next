@@ -122,6 +122,8 @@ StateRecord parse(const std::string& content) {
 }
 std::string state_record_json(const StateRecord& record) { auto content=serialize(record); if(content.size()>record_limit) throw Error("state_resource_limit","State exceeds size limit"); parse(content); return content; }
 fs::path save_state_record(const Analysis& a,const fs::path& output) {
+    if(a.source.format!=ArchiveFormat::WgcRecord)
+        throw Error("state_source_unsupported","State records link only schema-2 WGC archives");
     if(a.source.directory.empty()) invalid("source.directory");
     StateRecord r;r.id=unique_id();r.saved_at=utc_now();r.frame_id=a.source.id;r.source_directory=fs::absolute(a.source.directory);r.source_metadata_json=a.source.metadata_json;
     r.request_start=a.source.capture.requested_at;r.request_end=a.source.capture.completed_at;r.category=a.category;r.special_view=a.special_view;r.reason=a.reason;r.recognizer_version=a.recognizer_version;r.runtime_version=a.runtime_version;r.model_sha256=a.model_sha256;r.dictionary_sha256=a.dictionary_sha256;r.evidence=a.evidence;r.funds=a.funds;r.stage=a.stage;r.remaining_time=a.remaining_time;

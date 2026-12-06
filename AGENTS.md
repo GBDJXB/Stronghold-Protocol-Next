@@ -33,3 +33,8 @@
 ### Domain docs
 
 项目使用单上下文领域文档布局。处理领域概念或架构决策时读取 `docs/agents/domain.md`。
+
+### Agent 导航
+
+- 实现、跨 worktree 交付或清理时，读取 [实施流程](docs/agents/implementation-workflow.md)。
+- 审查变更时，读取 [审查标准](CODING_STANDARDS.md)。
