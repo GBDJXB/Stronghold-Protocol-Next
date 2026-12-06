@@ -13,7 +13,7 @@ import tempfile
 from knowledge import read_json, require
 from knowledge_snapshot_ids import valid_snapshot_id
 from knowledge_sqlite_contract import ENTITY_TABLES, REFERENCE_TABLES, IDENTITY_FIELDS, identity_namespace, identity_scope
-from knowledge_sqlite_content import CONTENT_VERSION, SQL_INTERFACE_VERSION, create_content
+from knowledge_sqlite_content import CONTENT_VERSION, SQL_INTERFACE_VERSION, WIKI_ROLES, create_content
 
 
 MAX_PUBLICATION_ORDER = (1 << 63) - 1
@@ -308,7 +308,7 @@ def load_bundle(manifest_path):
         source_id = source['source_id']
         require(type(source_id) is str and re.fullmatch(r'[A-Za-z0-9_-]{1,64}', source_id)
                 and source_id not in materials, 'invalid or duplicate source_id')
-        require(source['kind'] in ('wiki_html', 'activity_json', 'character_json', 'char_patch_json'),
+        require(source['kind'] in (*WIKI_ROLES, 'activity_json', 'character_json', 'char_patch_json'),
                 'unsupported source kind')
         for field in ('path', 'url', 'attribution'):
             require(type(source[field]) is str and bool(source[field].strip()), f'missing source {field}')
@@ -320,7 +320,7 @@ def load_bundle(manifest_path):
         raw = (path if path.is_absolute() else manifest_path.parent / path).read_bytes()
         require(type(source['sha256']) is str and re.fullmatch('[a-f0-9]{64}', source['sha256'])
                 and digest(raw) == source['sha256'], f'{source_id}: source SHA256 mismatch')
-        if source['kind'] == 'wiki_html':
+        if source['kind'] in WIKI_ROLES:
             revisions = re.findall(r'"wgRevisionId"\s*:\s*(\d+)', raw.decode('utf-8'))
             require(len(revisions) <= 1, 'ambiguous Wiki revision')
             require(source['revision'] == (int(revisions[0]) if revisions else None),
@@ -376,7 +376,7 @@ def build(args):
         sources = []
         for index, source in enumerate(bundle['sources']):
             source = dict(source)
-            suffix = '.html' if source['kind'] == 'wiki_html' else '.json'
+            suffix = '.html' if source['kind'] in WIKI_ROLES else '.json'
             # Ordinals avoid case aliases and Windows device names without changing source identity.
             source['evidence_path'] = f'evidence/source-{index:04d}{suffix}'
             (stage / source['evidence_path']).write_bytes(materials[source['source_id']])

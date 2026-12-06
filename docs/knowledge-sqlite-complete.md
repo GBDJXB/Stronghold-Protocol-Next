@@ -1,6 +1,6 @@
 # 规程序列 I 全量静态知识 SQL 契约
 
-公共 SQL 接口版本 **1**，内容导入版本 **8**。本扩展覆盖固定 PRTS 来源的 `act3autochess / V3_1`，不表示当前客户端、对局或 SR 结果。基础入口见 [SQLite 使用说明](static-knowledge-sqlite.md)，身份和形态关系见 [干员关系契约](knowledge-sqlite-operators.md)。
+公共 SQL 接口版本 **1**，内容导入版本 **8**。本扩展覆盖固定 PRTS 来源的 `act3autochess / V3_1`，以及按拆分 Wiki 布局导入的 `act3autochess / V3_1_1`（验证记录见 [SQLite 使用说明](static-knowledge-sqlite.md#v3_1_1-更新与拆分-wiki-布局2026-12-05)）。下文的固定哈希与清点数字属于 V3_1，不表示当前客户端、对局或 SR 结果。基础入口见 [SQLite 使用说明](static-knowledge-sqlite.md)，身份和形态关系见 [干员关系契约](knowledge-sqlite-operators.md)。
 
 ## 固定来源与完整声明
 

@@ -9,6 +9,7 @@ import test_knowledge_sqlite as fixtures
 
 
 class OperatorKnowledgeCLI(unittest.TestCase):
+    roster_file = 'wiki.html'
     cli = fixtures.SQLiteKnowledgeCLI.cli
     build = fixtures.SQLiteKnowledgeCLI.build
     query = fixtures.SQLiteKnowledgeCLI.query
@@ -130,7 +131,7 @@ class OperatorKnowledgeCLI(unittest.TestCase):
             elif failure == 'broken':
                 season['charChessDataDict']['ordinary']['upgradeChessId'] = 'missing'
             else:
-                path = self.root / 'wiki.html'
+                path = self.root / self.roster_file
                 path.write_text(path.read_text('utf-8').replace('<td>Example</td>', '<td>Other</td>'), encoding='utf-8')
             self.write_source('activity', data)
             self.refresh_hashes()

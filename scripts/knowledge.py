@@ -91,7 +91,8 @@ def text_with_breaks(element):
     return '\n'.join(line.strip() for line in element.get_text().splitlines() if line.strip())
 
 
-def extract(raw, manifest):
+def extract(raw, manifest, roster_raw=None):
+    """Covenant cards come from raw; the operator roster from roster_raw when a split page carries it."""
     soup = BeautifulSoup(raw.decode('utf-8', errors='strict'), 'html.parser')
     selected = set(manifest['covenants'])
     matches = {name: [] for name in selected}
@@ -142,7 +143,10 @@ def extract(raw, manifest):
                          'locator': {'file': 'source.html', 'table_index_1based': table_positions[id(table)],
                                      'heading': name, 'effect_row_1based': 2, 'effect_cell_1based': 1}}
     if 'operators' in manifest:
-        operators = extract_operators(soup, manifest['operators'], table_positions)
+        roster = soup if roster_raw is None else BeautifulSoup(roster_raw.decode('utf-8', errors='strict'), 'html.parser')
+        roster_positions = table_positions if roster_raw is None else {
+            id(table): i for i, table in enumerate(roster.find_all('table'), 1)}
+        operators = extract_operators(roster, manifest['operators'], roster_positions)
         for name, record in records.items():
             table = matches[name][0].find_parent('table')
             rows = table.find('tbody', recursive=False).find_all('tr', recursive=False)
@@ -168,8 +172,11 @@ def extract(raw, manifest):
 
 
 def source_roster_tables(soup):
-    """Yield the fixed Wiki roster tables by section and direct header identity."""
-    for table in soup.select('table.wikitable.mw-collapsible.mw-collapsed'):
+    """Yield the fixed Wiki roster tables by section and direct header identity.
+
+    The 2026-12 roster page leaves its tier tables expanded, so mw-collapsed is not required.
+    """
+    for table in soup.select('table.wikitable.mw-collapsible'):
         section = table.find_previous('h2')
         if section is None or section.get_text(strip=True) != '干员数据库':
             continue

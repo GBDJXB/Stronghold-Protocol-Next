@@ -9,6 +9,22 @@ from knowledge import extract, require, source_roster_tables
 
 CONTENT_VERSION = '8'
 SQL_INTERFACE_VERSION = 1
+# A Wiki source kind names the content roles its fixed page carries. Until 2026-11 one
+# PRTS page held both; from 2026-12 covenant cards and the roster are separate pages.
+WIKI_ROLES = {'wiki_html': ('cards', 'roster'),
+              'wiki_covenant_html': ('cards',),
+              'wiki_roster_html': ('roster',)}
+
+
+def wiki_pages(sources):
+    """Return (cards, roster) sources; each role has at most one page, cards exactly one."""
+    pages = {}
+    for source in sources:
+        for role in WIKI_ROLES.get(source['kind'], ()):
+            require(role not in pages, f'more than one Wiki source for {role}')
+            pages[role] = source
+    require('cards' in pages, 'one Wiki covenant source required')
+    return pages['cards'], pages.get('roster')
 
 
 def visible_effect_text(cell):
@@ -217,10 +233,9 @@ def create_content(connection, bundle, materials):
     by_kind = {}
     for source in bundle['sources']:
         by_kind.setdefault(source['kind'], []).append(source)
-    require(len(by_kind.get('wiki_html', [])) == 1 and
-            len(by_kind.get('activity_json', [])) == 1,
-            'one wiki_html and one activity_json source required')
-    wiki, activity = by_kind['wiki_html'][0], by_kind['activity_json'][0]
+    require(len(by_kind.get('activity_json', [])) == 1, 'one activity_json source required')
+    wiki, roster = wiki_pages(bundle['sources'])
+    activity = by_kind['activity_json'][0]
     data = source_json(materials[activity['source_id']])
     applicability = bundle['applicability']
     season = data['activity']['AUTOCHESS'][applicability['season']][applicability['sequence']]
@@ -262,11 +277,11 @@ def create_content(connection, bundle, materials):
                            (covenant_id, activity['source_id'],
                             f"activity.AUTOCHESS.{applicability['season']}.{applicability['sequence']}.bondInfoDict.{covenant_id}",
                             'identity_and_activation'))
-    create_operators(connection, bundle, materials, by_kind, season, activity, wiki)
-    create_complete_content(connection, bundle, materials, by_kind, season, activity, wiki)
+    create_operators(connection, bundle, materials, by_kind, season, activity, wiki, roster)
+    create_complete_content(connection, bundle, materials, by_kind, season, activity, wiki, roster)
 
 
-def create_operators(connection, bundle, materials, by_kind, season, activity, wiki):
+def create_operators(connection, bundle, materials, by_kind, season, activity, wiki, roster):
     """Import selected source identities, following only explicit upgrade links."""
     connection.executescript('''
         CREATE TABLE operators (
@@ -328,6 +343,7 @@ def create_operators(connection, bundle, materials, by_kind, season, activity, w
         validate_source_memberships(season, bundle['coverage']['covenant_ids'])
     if not ids:
         return
+    require(roster is not None, 'one Wiki roster source required for operators')
     require(len(by_kind.get('character_json', [])) == 1, 'one character_json source required')
     chars_source = by_kind['character_json'][0]
     characters = source_json(materials[chars_source['source_id']])
@@ -361,7 +377,8 @@ def create_operators(connection, bundle, materials, by_kind, season, activity, w
     enumerated = [bonds[key]['name'] for key in selected_bonds
                   if not is_rule_only_covenant(bonds[key])]
     wiki_covenants, wiki_operators = extract(materials[wiki['source_id']],
-        {'covenants': enumerated, 'operators': [s[4] for s in selections]})
+        {'covenants': enumerated, 'operators': [s[4] for s in selections]},
+        None if roster is wiki else materials[roster['source_id']])
     if bundle['coverage']['scope'] == 'complete':
         from bs4 import BeautifulSoup
         tables = BeautifulSoup(materials[wiki['source_id']].decode('utf-8'), 'html.parser').find_all('table')
@@ -387,11 +404,11 @@ def create_operators(connection, bundle, materials, by_kind, season, activity, w
         locator = wiki_record['locator']
         wiki_locator = f"table[{locator['table_index_1based']}]/tr[{locator['row_1based']}]"
         connection.execute('INSERT INTO operator_sources VALUES (?,?,?,?)',
-                           (operator_id, wiki['source_id'], wiki_locator, 'roster_and_trait_text'))
+                           (operator_id, roster['source_id'], wiki_locator, 'roster_and_trait_text'))
         for segment in wiki_record['trait']['segments']:
             connection.execute('INSERT INTO operator_wiki_traits VALUES (?,?,?,?,?,?)',
                 (operator_id, segment['index_1based'], wiki_record['trait']['type_source_text'],
-                 segment['source_text'], wiki['source_id'], wiki_locator + '/td[3]'))
+                 segment['source_text'], roster['source_id'], wiki_locator + '/td[3]'))
         for form_id, state in [(ordinary_id, 'ordinary'), (elite_id, 'elite')]:
             form = forms[form_id]
             require(form['chessId'] == form_id and type(form['isGolden']) is bool
@@ -504,7 +521,7 @@ def covenant_records(raw, selected, bonds):
     return records
 
 
-def create_complete_content(connection, bundle, materials, by_kind, season, activity, wiki):
+def create_complete_content(connection, bundle, materials, by_kind, season, activity, wiki, roster):
     """Public resources, contextual effects and independently bounded source coverage."""
     import re
     from bs4 import BeautifulSoup
@@ -540,6 +557,11 @@ def create_complete_content(connection, bundle, materials, by_kind, season, acti
     ''')
     soup = BeautifulSoup(materials[wiki['source_id']].decode('utf-8'), 'html.parser')
     positions = {id(table): i for i, table in enumerate(soup.find_all('table'), 1)}
+    if roster is None or roster is wiki:
+        roster_soup, roster_positions = soup, positions
+    else:
+        roster_soup = BeautifulSoup(materials[roster['source_id']].decode('utf-8'), 'html.parser')
+        roster_positions = {id(table): i for i, table in enumerate(roster_soup.find_all('table'), 1)}
     for trait_id, description in connection.execute('SELECT trait_id,description FROM traits').fetchall():
         if description is None:
             continue
@@ -609,7 +631,7 @@ def create_complete_content(connection, bundle, materials, by_kind, season, acti
             require(not complete, f'{covenant_id}: coverage gap: missing Wiki covenant icon URL')
     for operator_id, name, namespace in connection.execute('SELECT operator_id,name,source_namespace FROM operators').fetchall():
         candidates = {}
-        for a in soup.find_all('a', title=name):
+        for a in roster_soup.find_all('a', title=name):
             row = a.find_parent('tr')
             if row is None:
                 continue
@@ -627,8 +649,8 @@ def create_complete_content(connection, bundle, materials, by_kind, season, acti
         basis = 'unique roster anchor title; URL is a Wiki resource, not a game identity'
         connection.execute('INSERT INTO resources VALUES (?,?,?,?,?,?,?,?,?,?,?)',
             ('operator:'+operator_id, 'operator_portrait', None, operator_id, namespace,
-             operator_id, img['src'], img.get('srcset'), wiki['source_id'],
-             f'table[{positions[id(table)]}]//a[@title={name!r}]//img[@id=charicon]', basis))
+             operator_id, img['src'], img.get('srcset'), roster['source_id'],
+             f'table[{roster_positions[id(table)]}]//a[@title={name!r}]//img[@id=charicon]', basis))
     if not complete:
         return
     # Full roster derives from source identities, not a hard-coded capacity or manifest assertion.
@@ -651,7 +673,8 @@ def create_complete_content(connection, bundle, materials, by_kind, season, acti
             'coverage gap: source membership includes an uncollected form or edge')
     # Wiki roster identities must match exactly, preventing a hidden unexpected row.
     wiki_names = set()
-    roster_tables = [table for table, _ in source_roster_tables(soup)]
+    require(roster is not None, 'coverage gap: missing Wiki roster source')
+    roster_tables = [table for table, _ in source_roster_tables(roster_soup)]
     for row in [row for table in roster_tables
                 for row in table.find_all('tr') if row.find_parent('table') is table]:
         cells = row.find_all('td', recursive=False)

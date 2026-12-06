@@ -1,6 +1,6 @@
 # SQLite 静态知识公共契约（接口 1）
 
-从固定 PRTS 材料离线构建 SQLite 知识快照，支持自编只读 SQL、完整规程序列 I 内容、历史版本选择和固定知识引用。已核对的完整来源范围为 `act3autochess / V3_1`；同时支持明确声明的局部数据集。不检测客户端版本。原 JSON `build/query/candidates` 命令保持原义，SQLite 快照必须使用新标识。
+从固定 PRTS 材料离线构建 SQLite 知识快照，支持自编只读 SQL、完整规程序列 I 内容、历史版本选择和固定知识引用。已核对的完整来源范围为 `act3autochess / V3_1`（单页 Wiki 布局）和 `act3autochess / V3_1_1`（2026-12 拆分 Wiki 布局）；两者是同一赛季的不同序列，分别发布为独立快照，不互相继承记录。同时支持明确声明的局部数据集。不检测客户端版本。原 JSON `build/query/candidates` 命令保持原义，SQLite 快照必须使用新标识。
 
 - [完整内容、条件参数和资源索引](knowledge-sqlite-complete.md)
 - [干员身份、普通／精锐形态、成员关系与特质](knowledge-sqlite-operators.md)
@@ -46,7 +46,7 @@ python -X utf8 scripts/knowledge.py sql --store STORE --season act3autochess --s
 }
 ```
 
-至少且恰好一份 `wiki_html` 和一份 `activity_json`。导入干员时提供 `character_json`，涉及模板身份时提供 `char_patch_json`；`coverage.operator_ids` 使用来源 `charId/tmplId`。完整构建须明确列出该来源赛季的全部盟约和适用干员，并设置 `coverage.scope=complete`，通过内容核验后才发布完整标志，详见完整内容文档。来源 ID 仅含 ASCII 字母、数字、下划线或短横线。若精确获取时刻已知，可填写含时区的 ISO `acquired_at`；未知时必须填写 `acquired_date` 与 `acquisition_note`，不得将 Last-Modified 当作获取时刻。Wiki `revision` 必须与固定 HTML 中的 `wgRevisionId` 一致；无修订则为 null。每份来源必须明确记录限制。
+必须恰好一份 `activity_json`。Wiki 来源按其页面承担的内容角色区分：`wiki_html` 是同时含盟约卡与干员名册的单页（2026-11 及以前的 `PRTS盟约记录` 布局）；`wiki_covenant_html`（`PRTS盟约记录/盟约报告`）只含盟约卡，`wiki_roster_html`（`PRTS盟约记录/干员数据库`）只含名册，对应 2026-12 起的拆分布局。盟约卡角色必须恰好由一份来源提供；导入干员或完整构建时，名册角色也必须恰好一份；同一角色出现两份（包括 `wiki_html` 与拆分页混用）即拒绝。每条记录的 `source_id` 与 locator 指向实际承载它的页面：盟约效果与图标指向盟约卡页，干员特质原文、名册定位与头像指向名册页。名册表格按「干员数据库」章节和 `预设/原型干员、盟约、特质` 表头识别，不再要求表格处于折叠状态。导入干员时提供 `character_json`，涉及模板身份时提供 `char_patch_json`；`coverage.operator_ids` 使用来源 `charId/tmplId`。完整构建须明确列出该来源赛季的全部盟约和适用干员，并设置 `coverage.scope=complete`，通过内容核验后才发布完整标志，详见完整内容文档。来源 ID 仅含 ASCII 字母、数字、下划线或短横线。若精确获取时刻已知，可填写含时区的 ISO `acquired_at`；未知时必须填写 `acquired_date` 与 `acquisition_note`，不得将 Last-Modified 当作获取时刻。Wiki `revision` 必须与固定 HTML 中的 `wgRevisionId` 一致；无修订则为 null。每份来源必须明确记录限制。
 
 ## 公共 SQL 关系
 
@@ -104,3 +104,11 @@ with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
 统一读取入口按接口版本独立核验公共表、视图及列名，校验范围由代码契约定义，不由快照清单的业务摘要决定。缺失来源关联表等公共关系时，即使数据库哈希已更新，也不能被视为接口兼容的候选。后续修复与新快照验收见[第二轮审查修复](static-knowledge-sqlite-review-round2.md)。
 
 `python -B -X utf8 -m unittest discover -s scripts -p 'test_knowledge*.py'` 验证离线 CLI 和标准 SQLite 公共契约，使用合成材料覆盖异常、版本及差异路径。真实材料另经独立逐项核对，包含 26 个盟约、143 名干员、286 个形态、484 条成员边、329 个引用特质及 169 个资源索引；两次构建的规范化业务内容一致。具体固定哈希、命令、来源未知项与验证限制见完整内容文档和本地 `build/sqlite-complete/validation.json`。未进行当前客户端、SR/OCR、真实游戏截图、图像匹配或输入测试。
+
+## V3_1_1 更新与拆分 Wiki 布局（2026-12-05）
+
+PRTS 在 2026-11 底把 `PRTS盟约记录` 拆为 `盟约报告`（修订 457327）和 `干员数据库`（修订 456741）两页，名册表格不再折叠；镜像 gamedata（Last-Modified 2026-12-02）新增序列 `act3autochess/V3_1_1`，原 `V3_1` 仅多出 4 个训练数据 `conditionType: null` 字段。旧版「卫戍协议:盟约」`act1autochess`、`act2autochess` 和 2024 年 `act1vautochess` 位于其他活动键下，构建只按 bundle 指定的赛季与序列读取。
+
+导入器按 Wiki 来源种类的内容角色读取两页，见上文 bundle 说明。新增 `scripts/test_knowledge_sqlite_split_wiki.py` 在拆分布局下重跑干员公共契约，并验证每个角色恰好一页、混用或缺页即拒绝；改动前观察到 7 个测试因 `unsupported source kind` 失败。完整 `python -B -X utf8 -m unittest discover -s scripts -p 'test_knowledge*.py'` 为 186 个测试通过。用旧单页材料 `build/ski02/bundle.json` 重建 V3_1，原 V3_1 独立核验通过，业务内容与已验收的 `ski-review04-01` 一致。
+
+V3_1_1 的本地材料、`prepare.py`、`bundle.json`、两次完整发布 `v3-1-1-01`/`v3-1-1-02` 及独立核验 `audit.py`/`audit.json` 位于忽略目录 `build/v3_1_1/`。核验不调用导入器代码，从原始字节推导期望：26 盟约、144 干员、288 形态、506 条成员边、339 特质、170 资源索引；全部来源哈希、序列隔离（所有 activity 定位均为 `V3_1_1`，V3_1 已删除的 16 个特质不在库中）、效果与特质原文、成员关系、原始黑板参数及两次构建的规范化业务内容一致。`scripts/validate_knowledge_sqlite_complete.py` 仍只适用于 V3_1 单页材料。效果条款、结构化参数、增益目标等派生表只由两次构建一致性覆盖，未逐项对照原文；未验证当前客户端适用性。
