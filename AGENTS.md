@@ -22,3 +22,8 @@
 - 项目使用说明写入和参考 README.md。
 - 详细实现与状态转换写入和参考/docs内的设计文档。
 - 构建、测试和检查命令在实际存在并核验后再补充。
+
+## Agent 导航
+
+- 实现、跨 worktree 交付或清理时，读取 [实施流程](docs/agents/implementation-workflow.md)。
+- 审查变更时，读取 [审查标准](CODING_STANDARDS.md)。
