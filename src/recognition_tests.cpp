@@ -1,6 +1,8 @@
 #include "stronghold/recognition.hpp"
 #include "stronghold/analysis.hpp"
 #include "stronghold/state.hpp"
+#include <algorithm>
+#include <array>
 #include <fstream>
 #include <iostream>
 #include <Windows.h>
@@ -8,6 +10,79 @@
 namespace stronghold {
 int run_recognition_tests() {
     try {
+        {
+            Frame source; source.width=1920; source.height=1200;
+            source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
+            for(std::size_t i=0;i<static_cast<std::size_t>(source.width)*source.height;++i) {
+                source.rgb[i*3]=static_cast<std::uint8_t>(i);
+                source.rgb[i*3+1]=static_cast<std::uint8_t>(i>>8);
+                source.rgb[i*3+2]=static_cast<std::uint8_t>(i>>16);
+            }
+            const ReferenceView view(source);
+            for(const auto anchor : {Anchor::Left,Anchor::Center,Anchor::Right}) {
+                const auto crop=view.crop({anchor,123,456,37,29});
+                if(crop.width!=37 || crop.height!=29 || crop.rgb.size()!=37*29*3)
+                    throw Error("test_failed","ReferenceView changed the requested crop shape");
+                for(int y=0;y<crop.height;++y) for(int x=0;x<crop.width*3;++x)
+                    if(crop.rgb[static_cast<std::size_t>(y)*crop.width*3+x] != source.rgb[(static_cast<std::size_t>(y+456)*source.width+123)*3+x])
+                        throw Error("test_failed","ReferenceView changed a 1920x1200 source pixel");
+            }
+            std::cout << "recognition: ReferenceView exact pixels for all anchors passed\n";
+        }
+        {
+            Frame source; source.width=2560; source.height=1440;
+            source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
+            const std::array<Region,3> regions{{
+                {Anchor::Right,1748,1025,50,53}, {Anchor::Left,100,300,50,53}, {Anchor::Center,900,700,50,53}
+            }};
+            const std::array<std::array<std::uint8_t,3>,3> colors{{{220,30,40},{20,210,50},{30,60,230}}};
+            const std::array<double,3> offsets{{213.33333333333334,0.0,106.66666666666667}};
+            for(std::size_t i=0;i<regions.size();++i) {
+                const auto& region=regions[i];
+                const int left=static_cast<int>((region.x+offsets[i])*1.2)+1;
+                const int right=static_cast<int>((region.x+offsets[i]+region.width)*1.2)-1;
+                const int top=region.y*1.2+1, bottom=(region.y+region.height)*1.2-1;
+                for(int y=top;y<bottom;++y) for(int x=left;x<right;++x)
+                    std::copy(colors[i].begin(),colors[i].end(),source.rgb.begin()+(static_cast<std::size_t>(y)*source.width+x)*3);
+            }
+            const ReferenceView view(source);
+            for(std::size_t i=0;i<regions.size();++i) {
+                const auto region=regions[i]; const auto crop=view.crop(region);
+                if(crop.width!=region.width || crop.height!=region.height ||
+                   crop.rgb.size()!=static_cast<std::size_t>(region.width)*region.height*3)
+                    throw Error("test_failed","ReferenceView changed the requested scaled crop shape");
+                for(int y=2;y<crop.height-2;++y) for(int x=2;x<crop.width-2;++x)
+                    for(int channel=0;channel<3;++channel)
+                        if(crop.rgb[(static_cast<std::size_t>(y)*crop.width+x)*3+channel]!=colors[i][channel])
+                            throw Error("test_failed","ReferenceView missed a scaled anchored solid region");
+                for(const auto anchor : {Anchor::Left,Anchor::Center,Anchor::Right}) if(anchor!=region.anchor) {
+                    const auto wrong_crop=view.crop({anchor,region.x,region.y,region.width,region.height});
+                    if(wrong_crop.width!=crop.width || wrong_crop.height!=crop.height || wrong_crop.rgb.size()!=crop.rgb.size())
+                        throw Error("test_failed","ReferenceView changed crop shape with anchor");
+                    for(auto value:wrong_crop.rgb) if(value) throw Error("test_failed","Anchored region appeared at the wrong anchor");
+                }
+            }
+            const auto corner_pixel=(static_cast<std::size_t>(source.width)+1)*3;
+            source.rgb[corner_pixel]=180;
+            source.rgb[corner_pixel+1]=90;
+            source.rgb[corner_pixel+2]=45;
+            const auto fractional=ReferenceView(source).crop({Anchor::Left,0,0,1,1});
+            if(fractional.width!=1 || fractional.height!=1 || fractional.rgb!=std::vector<std::uint8_t>{5,3,1})
+                throw Error("test_failed","ReferenceView fractional coverage or rounding changed");
+            std::cout << "recognition: ReferenceView scaled left center and right anchors passed\n";
+        }
+        {
+            Frame source; source.width=1920; source.height=1200;
+            source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
+            bool rejected=false;
+            try { ReferenceView(source).crop({Anchor::Left,1919,1199,2,2}); }
+            catch(const Error& e) {
+                if(e.code!="recognition_input") throw Error("test_failed",std::string("Expected recognition_input, received ")+e.code);
+                rejected=true;
+            }
+            if(!rejected) throw Error("test_failed","ReferenceView accepted an out-of-frame footprint");
+            std::cout << "recognition: ReferenceView rejects out-of-frame footprints passed\n";
+        }
         const auto root = fs::temp_directory_path() / wide("recognition-" + unique_id());
         struct Cleanup { fs::path p; ~Cleanup(){ std::error_code ec; fs::remove_all(p, ec); } } cleanup{root};
         Capture c;

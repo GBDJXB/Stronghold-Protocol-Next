@@ -3,6 +3,16 @@
 #include <memory>
 #include <optional>
 namespace stronghold {
+enum class Anchor { Left, Center, Right };
+struct Region { Anchor anchor; int x, y, width, height; };
+class ReferenceView {
+public:
+    explicit ReferenceView(const Frame& source);
+    Frame crop(Region region) const;
+private:
+    const Frame* source;
+    double scale, extra;
+};
 struct TextObservation { std::string text; double confidence = 0; };
 enum class TextModel { General, Characters };
 // Loads an external MAA recognition model; caller supplies trusted installation root.
