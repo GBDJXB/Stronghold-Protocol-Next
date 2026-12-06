@@ -2,7 +2,7 @@
 
 ## 任务定位
 
-开始实现或委派前，在任务目录保存 `task-context.md`：实际仓库根目录、工作区绝对路径、分支、基线提交、spec、逐项 ticket、相关设计文档和检查入口。用 `git rev-parse --show-toplevel` 与文件存在性核验这些路径；同名 ticket 以完整路径区分。当前 SQLite 任务示例见 [任务上下文](../../.scratch/static-knowledge-sqlite/task-context.md)。
+开始实现或委派前，在任务目录保存 `task-context.md`：实际仓库根目录、工作区绝对路径、分支、基线提交、spec、逐项 ticket、相关设计文档和检查入口。用 `git rev-parse --show-toplevel` 与文件存在性核验这些路径；同名 ticket 以完整路径区分。任务目录位于被忽略的本地 `.scratch/<任务>/`，不入库；SQLite 任务的示例保存在本地 `.scratch/static-knowledge-sqlite/task-context.md`。
 
 工作区可能早于主工作区的导航文档。指针缺失时，先确认所指文档在当前工作区是否存在；需要从其他工作区读取时，将实际路径与来源写入任务上下文。缺少 spec 或匹配 tickets 时明确记录缺项，继续独立检查，等待该依赖补齐后再实现相关行为。
 
