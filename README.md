@@ -1,6 +1,6 @@
 # Stronghold-Protocol-Next
 
-明日方舟 PC 端「卫戍协议-规程」研究工具。当前提供单次、只读的 Windows Graphics Capture (WGC) 窗口截图与原图归档；不发送游戏输入，也不实现识别、策略或周期调度。
+明日方舟 PC 端「卫戍协议-规程」研究工具。当前提供单次、只读的 Windows Graphics Capture (WGC) 窗口截图与原图归档；另提供有限范围的离线分类与字段识别；不发送游戏输入，不实现策略或周期调度。
 
 ## 构建与离线检查
 
@@ -48,3 +48,33 @@ WGC 支持性探测：
 metadata 使用 schema 2。`source_frame.time` 是 WGC `SystemRelativeTime` 的 QPC 100 ns 计数，以十进制字符串保存，避免 JSON 浮点数精度损失。窗口身份不可完整验证时，路径/创建时间留为 `null` 并记录警告；若复核中身份从 verified 降为 limited，则拒绝继续。程序不会自动提权。性能字段包括 PNG 编码时间、归档检查耗时、PNG 字节数，以及父/工作进程各自记录的 working-set 峰值；它们不是 GPU 内存，也不能相加后代表截图相关进程总峰值。
 
 详细行为、限制、metadata 字段及尚待实机验证项目见 [截图设计](docs/capture.md)；第三方来源与许可证说明见 [第三方说明](docs/third-party.md)。
+
+## 离线存档检查
+
+`build\x64\Release\stronghold-capture.exe inspect-archive --archive <存档目录>` 只读检查 schema 2 的 `metadata.json` 与 RGB8 `raw.png`，输出记录标识、尺寸和原始来源元数据。此检查命令不运行分类或字段识别；分析使用 analyze-archive。离线记录一律为 `historical`；元数据中的 `fresh` 仅代表原存档写入时的检查，不表示当前画面。
+
+C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold/recognition.hpp`。局部编译与合成存档检查：`pwsh -File scripts/build.ps1 -TestRecognition`（不会运行 capture worker suite）。格式限制、错误码与验证范围见 [离线存档读取](docs/archive-reader.md)。
+
+## 离线画面分析（有限支持）
+
+`build\x64\Release\stronghold-capture.exe analyze-archive --archive <存档目录> --maa-root <可信 MAA 安装绝对路径>` 使用本地 MAA PaddleOCR 神经模型与 ONNX Runtime，读取兼容原图并输出画面类别、文字证据、原始来源及模型/字典指纹。当前支持 1920×1200 的主菜单、难度页、普通休整/战斗/战后等待，以及特殊信息页/结果覆盖层（special_in_game，special_view 为 information/result）。加载分类尚不支持；证据不足画面返回 unknown。所有离线结果保持 historical。具体范围、保守映射、错误边界和开发 TDD 记录见 [画面分析](docs/screen-analysis.md)。
+
+运行时和模型来自显式指定的可信本地安装，项目不重新分发这些文件。局部检查仍为 `pwsh -File scripts/build.ps1 -TestRecognition`；真实开发正例通过文档列出的环境变量显式选入，默认不读取真实 captures。独立样本评估使用 `scripts/evaluate-recognition.ps1`，开发与验证的用途分离，未知拒识不充当 loading 分类成功。
+
+`scripts/recognition-regression.ps1` 检查识别器的输出是否逐字节不变，用于不应改变行为的重构。基准不放进仓库，因为输出包含本地存档路径和私有样本的识别结果。在 PowerShell 7 会话中运行：
+
+```powershell
+# 记录基准。目标目录已存在时拒绝写入。
+& ./scripts/recognition-regression.ps1 -Record -Baseline <基准目录> -MaaRoot <MAA目录> `
+    -DatasetDirectory <数据集目录1>, <数据集目录2>
+# 用当前构建重跑基准中的每个存档并比较。
+& ./scripts/recognition-regression.ps1 -Compare -Baseline <基准目录> -MaaRoot <MAA目录> [-Report <报告.json>]
+```
+
+比较以退出码和 stdout 字节为准。全部一致时返回 0；有变化时返回 1，并逐个列出变化样本及其顶层字段；参数或环境错误时返回 2。`-DatasetDirectory` 是数组参数，`pwsh -File` 无法传入多个值，所以要在 pwsh 会话中用 `&` 调用。
+
+当前未通过完整识别验收：冻结v7对23张新独立候选首次评估，11正确、11拒识、1误判；说明浮层误报普通局内，完整信息底部拒识，见[最新独立评估](docs/ticket02-isolated-v7-validation-20261116.md)。此前[93张开发／历史回归](docs/classification-decoupling-validation.md)及高置信计时误读记录保留。02／03／05仍未完整验收；分类成功不代表字段正确，阶段／时间／资金不会以旧值补齐。
+
+历史状态持久化与重新读取见 [docs/state-records.md](docs/state-records.md)。
+
+离线分类与普通局内字段分析现已提供有限的 1920×1200 支持范围（普通休整/战斗/战后等待、局外菜单/难度页、特殊信息页/结果覆盖层），参见 [核心字段识别](docs/core-field-recognition.md) 和 [历史状态记录](docs/state-records.md)。支持范围及尚未验证事项以对应文档为准。
