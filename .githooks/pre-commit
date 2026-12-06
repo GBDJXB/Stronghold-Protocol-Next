@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+git diff --cached --check
+cd "$(git rev-parse --show-toplevel)"
+
+# PowerShell decodes native output with [Console]::OutputEncoding, which is the
+# OEM code page unless the console is UTF-8. The test executable writes UTF-8
+# paths, so set the encoding before the tests run.
+run_build_tests() {
+    exec "$1" -NoProfile -NonInteractive -Command '
+        $ErrorActionPreference = "Stop"
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        try { & ./scripts/build.ps1 -Test } catch { [Console]::Error.WriteLine($_); exit 1 }
+        exit $LASTEXITCODE'
+}
+
+if command -v pwsh >/dev/null 2>&1; then
+    run_build_tests pwsh
+fi
+run_build_tests powershell.exe
