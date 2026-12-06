@@ -1,5 +1,8 @@
 /build/
 /captures/
+/.scratch/
+/.worktrees/
+/.archify/
 *.vcxproj.user
 /knowledge-local/
 __pycache__/
