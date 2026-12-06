@@ -4,17 +4,20 @@
 #include <wrl/client.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <regex>
 
 namespace stronghold {
 namespace {
 using namespace winrt::Windows::Data::Json;
 using Microsoft::WRL::ComPtr;
 constexpr std::uintmax_t metadata_limit = 1024 * 1024;
-constexpr std::uintmax_t png_limit = 128 * 1024 * 1024;
+constexpr std::uintmax_t image_limit = 128 * 1024 * 1024;
+constexpr int dimension_limit = 16384;
 constexpr std::uint64_t pixel_limit = 32 * 1024 * 1024;
 [[noreturn]] void invalid(const char* field) { throw Error("archive_metadata_invalid", std::string("Invalid or missing metadata field: ") + field); }
 IJsonValue member(const JsonObject& object, const char* key, JsonValueType type, bool nullable = false) {
@@ -28,6 +31,11 @@ JsonObject object(const JsonObject& o, const char* key) { return member(o,key,Js
 std::string text(const JsonObject& o, const char* key, bool nullable = false) {
     auto v = member(o,key,JsonValueType::String,nullable);
     return v.ValueType() == JsonValueType::Null ? "" : winrt::to_string(v.GetString());
+}
+bool matches_text(const JsonObject& o,const wchar_t* key,const wchar_t* expected) {
+    if(!o.HasKey(key)) return false;
+    const auto v=o.GetNamedValue(key);
+    return v.ValueType()==JsonValueType::String && v.GetString()==expected;
 }
 bool boolean(const JsonObject& o, const char* key) { return member(o,key,JsonValueType::Boolean).GetBoolean(); }
 double number(const JsonObject& o, const char* key, bool nullable = false) {
@@ -75,31 +83,64 @@ void require_file(const fs::path& path, std::uintmax_t limit, const char* missin
     if(ec) throw Error("archive_io", "Cannot determine archive file size");
     if(bytes > limit) throw Error("archive_resource_limit", "Archive file exceeds size limit");
 }
-void hr(HRESULT result) { if(FAILED(result)) throw Error("archive_image_invalid","Cannot decode RGB PNG"); }
+std::string read_metadata(const fs::path& path) {
+    require_file(path,metadata_limit,"archive_metadata_missing");
+    std::ifstream input(path,std::ios::binary);
+    std::string bytes(metadata_limit+1,'\0');
+    input.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    bytes.resize(static_cast<std::size_t>(input.gcount()));
+    if(bytes.size()>metadata_limit) throw Error("archive_resource_limit","Metadata exceeds size limit");
+    if(input.bad() || (!input.eof() && input.fail())) throw Error("archive_io","Cannot read "+path.filename().string());
+    return bytes;
+}
+JsonObject parse_metadata(const std::string& bytes,const std::string& name) {
+    try { return JsonObject::Parse(winrt::hstring(wide(bytes))); }
+    catch(const winrt::hresult_error&) { throw Error("archive_metadata_invalid",name+" is not a JSON object"); }
+    catch(const Error& e) { if(e.code == "utf8") throw Error("archive_metadata_invalid",name+" is not UTF-8"); throw; }
+}
+std::string one_line_json(const std::string& bytes) {
+    constexpr auto whitespace = " \t\r\n\v\f";
+    const auto first = bytes.find_first_not_of(whitespace), last = bytes.find_last_not_of(whitespace);
+    auto line = bytes.substr(first,last-first+1);
+    std::replace_if(line.begin(),line.end(),[](char c){ return c=='\r' || c=='\n'; },' ');
+    return line;
+}
+void hr(HRESULT result,const char* message = "Cannot decode RGB PNG") { if(FAILED(result)) throw Error("archive_image_invalid",message); }
 struct Apartment {
     bool owned = false;
     Apartment() { auto r = RoInitialize(RO_INIT_MULTITHREADED); if(FAILED(r) && r != RPC_E_CHANGED_MODE) hr(r); owned=SUCCEEDED(r); }
     ~Apartment(){ if(owned) { winrt::clear_factory_cache(); RoUninitialize(); } }
 };
-Frame read_png(const fs::path& path, int width, int height) {
+Frame read_image(const fs::path& path, int width, int height, const GUID& expected_container) {
+    const bool jpeg = expected_container == GUID_ContainerFormatJpeg;
+    auto check = [jpeg](HRESULT result){ hr(result,jpeg ? "Cannot decode JPEG" : "Cannot decode RGB PNG"); };
     ComPtr<IWICImagingFactory> factory;
-    hr(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
+    check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
     ComPtr<IWICBitmapDecoder> decoder;
-    hr(factory->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,&decoder));
-    GUID container{}; hr(decoder->GetContainerFormat(&container));
-    if(container != GUID_ContainerFormatPng) throw Error("archive_image_invalid","raw.png must contain a PNG");
-    UINT count = 0; hr(decoder->GetFrameCount(&count));
-    if(count != 1) throw Error("archive_image_invalid","Expected a single PNG frame");
-    ComPtr<IWICBitmapFrameDecode> bitmap; hr(decoder->GetFrame(0,&bitmap));
-    UINT w=0,h=0; hr(bitmap->GetSize(&w,&h));
+    check(factory->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,&decoder));
+    GUID container{}; check(decoder->GetContainerFormat(&container));
+    if(container != expected_container) throw Error("archive_image_invalid",jpeg ? "Frame file must contain a JPEG" : "raw.png must contain a PNG");
+    UINT count = 0; check(decoder->GetFrameCount(&count));
+    if(count != 1) throw Error("archive_image_invalid",jpeg ? "Expected a single JPEG frame" : "Expected a single PNG frame");
+    ComPtr<IWICBitmapFrameDecode> bitmap; check(decoder->GetFrame(0,&bitmap));
+    UINT w=0,h=0; check(bitmap->GetSize(&w,&h));
     if(w != static_cast<UINT>(width) || h != static_cast<UINT>(height))
-        throw Error("archive_image_dimensions","PNG dimensions disagree with metadata");
-    WICPixelFormatGUID format{}; hr(bitmap->GetPixelFormat(&format));
-    if(format != GUID_WICPixelFormat24bppBGR && format != GUID_WICPixelFormat24bppRGB)
-        throw Error("archive_image_format","Expected original RGB8 PNG without alpha or palette");
+        throw Error("archive_image_dimensions",jpeg ? "JPEG dimensions disagree with metadata" : "PNG dimensions disagree with metadata");
+    ComPtr<IWICBitmapSource> pixels=bitmap;
+    bool bgr=false;
+    if(jpeg) {
+        ComPtr<IWICFormatConverter> converter; check(factory->CreateFormatConverter(&converter));
+        check(converter->Initialize(bitmap.Get(),GUID_WICPixelFormat24bppRGB,WICBitmapDitherTypeNone,nullptr,0.0,WICBitmapPaletteTypeCustom));
+        pixels=converter;
+    } else {
+        WICPixelFormatGUID format{}; check(bitmap->GetPixelFormat(&format));
+        if(format != GUID_WICPixelFormat24bppBGR && format != GUID_WICPixelFormat24bppRGB)
+            throw Error("archive_image_format","Expected original RGB8 PNG without alpha or palette");
+        bgr=format == GUID_WICPixelFormat24bppBGR;
+    }
     Frame frame{width,height,std::vector<std::uint8_t>(static_cast<std::size_t>(width)*height*3)};
-    hr(bitmap->CopyPixels(nullptr,width*3,static_cast<UINT>(frame.rgb.size()),frame.rgb.data()));
-    if(format == GUID_WICPixelFormat24bppBGR)
+    check(pixels->CopyPixels(nullptr,width*3,static_cast<UINT>(frame.rgb.size()),frame.rgb.data()));
+    if(bgr)
         for(std::size_t i=0;i<frame.rgb.size();i+=3) std::swap(frame.rgb[i],frame.rgb[i+2]);
     return frame;
 }
@@ -107,18 +148,8 @@ Frame read_png(const fs::path& path, int width, int height) {
 LoadedCapture load_capture_archive(const fs::path& directory) {
     Apartment apartment;
     LoadedCapture loaded; loaded.directory = fs::absolute(directory);
-    const auto metadata = loaded.directory / L"metadata.json";
-    require_file(metadata,metadata_limit,"archive_metadata_missing");
-    std::ifstream input(metadata,std::ios::binary);
-        loaded.metadata_json.resize(metadata_limit+1);
-    input.read(loaded.metadata_json.data(), static_cast<std::streamsize>(loaded.metadata_json.size()));
-    loaded.metadata_json.resize(static_cast<std::size_t>(input.gcount()));
-    if(loaded.metadata_json.size()>metadata_limit) throw Error("archive_resource_limit","Metadata exceeds size limit");
-    if(input.bad() || (!input.eof() && input.fail())) throw Error("archive_io","Cannot read metadata.json");
-    JsonObject root;
-    try { root = JsonObject::Parse(winrt::hstring(wide(loaded.metadata_json))); }
-    catch(const winrt::hresult_error&) { throw Error("archive_metadata_invalid","metadata.json is not a JSON object"); }
-    catch(const Error& e) { if(e.code == "utf8") throw Error("archive_metadata_invalid","metadata.json is not UTF-8"); throw; }
+    loaded.metadata_json = read_metadata(loaded.directory / L"metadata.json");
+    const auto root = parse_metadata(loaded.metadata_json,"metadata.json");
     try {
         if(integer(root,"schema_version",0,9007199254740991.0) != 2) throw Error("archive_version","Only capture schema 2 is supported");
         loaded.id = text(root,"frame_id"); if(loaded.id.empty()) invalid("frame_id");
@@ -161,7 +192,7 @@ LoadedCapture load_capture_archive(const fs::path& directory) {
         if(text(raw,"format") != "RGB8") throw Error("archive_image_format","Only RGB8 archives are supported");
         auto width=integer(raw,"width",1,INT32_MAX), height=integer(raw,"height",1,INT32_MAX);
         if(width != window.width || height != window.height) throw Error("archive_image_dimensions","Raw dimensions disagree with source client");
-        if(width>16384 || height>16384 || static_cast<std::uint64_t>(width)*height>pixel_limit)
+        if(width>dimension_limit || height>dimension_limit || static_cast<std::uint64_t>(width)*height>pixel_limit)
             throw Error("archive_resource_limit","PNG exceeds dimension/pixel limits");
         for(const auto& v:member(root,"attempts",JsonValueType::Array).GetArray()) {
             if(v.ValueType()!=JsonValueType::Object) invalid("attempts");
@@ -173,11 +204,52 @@ LoadedCapture load_capture_archive(const fs::path& directory) {
         c.frame.worker_peak_working_set_bytes=integer(perf,"worker_peak_working_set_bytes",0,9007199254740991.0,true);
         const auto png_bytes=integer(perf,"png_bytes",0,9007199254740991.0);
         strings(root,"warnings",c.warnings);
-        const auto png=loaded.directory / L"raw.png"; require_file(png,png_limit,"archive_image_missing");
+        const auto png=loaded.directory / L"raw.png"; require_file(png,image_limit,"archive_image_missing");
         if(static_cast<std::uintmax_t>(png_bytes) != fs::file_size(png)) throw Error("archive_image_invalid","PNG size disagrees with metadata");
         const auto peak=c.frame.worker_peak_working_set_bytes;
-        c.frame=read_png(png,static_cast<int>(width),static_cast<int>(height)); c.frame.source_time_100ns=static_cast<std::int64_t>(time); c.frame.worker_peak_working_set_bytes=peak;
+        c.frame=read_image(png,static_cast<int>(width),static_cast<int>(height),GUID_ContainerFormatPng); c.frame.source_time_100ns=static_cast<std::int64_t>(time); c.frame.worker_peak_working_set_bytes=peak;
     } catch(const winrt::hresult_error&) { throw Error("archive_metadata_invalid","Cannot read typed metadata"); }
+    return loaded;
+}
+LoadedCapture load_arkocr_frame(const fs::path& package_directory,int index) {
+    Apartment apartment;
+    LoadedCapture loaded; loaded.directory=fs::absolute(package_directory); loaded.format=ArchiveFormat::ArkocrFrame;
+    const auto manifest_bytes=read_metadata(loaded.directory / L"manifest.json");
+    const auto manifest=parse_metadata(manifest_bytes,"manifest.json");
+    try {
+        if(!matches_text(manifest,L"schema",L"arkocr-package/2") ||
+           !matches_text(object(manifest,"capture"),L"format",L"jpeg_q95_444"))
+            throw Error("archive_version","Only arkocr-package/2 with jpeg_q95_444 is supported");
+        const auto package_id=text(manifest,"package_id");
+        static const std::regex id_pattern(R"(arkocr-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12})");
+        if(!std::regex_match(package_id,id_pattern)) invalid("package_id");
+        const auto frame_count=integer(manifest,"frame_count",1,999999);
+        const auto game=object(manifest,"game");
+        auto& c=loaded.capture;
+        c.window.executable=text(game,"exe_name"); c.window.title=text(game,"title"); c.window.class_name=text(game,"class_name");
+        if(index<1 || index>frame_count) throw Error("invalid_argument","Frame index is outside the package range.");
+        const auto digits=std::to_string(index);
+        const auto stem=std::string(6-digits.size(),'0')+digits;
+        const auto frames=loaded.directory / L"frames";
+        const auto frame_name=stem+".json";
+        const auto frame_bytes=read_metadata(frames / frame_name);
+        const auto frame=parse_metadata(frame_bytes,frame_name);
+        if(integer(frame,"index",1,static_cast<double>(frame_count))!=index) invalid("index");
+        c.requested_at=c.completed_at=text(frame,"captured_at_utc"); timestamp(c.requested_at);
+        const auto time=decimal(frame,"source_time_100ns");
+        if(time>static_cast<std::uint64_t>(INT64_MAX)) invalid("source_time_100ns");
+        const auto client=object(frame,"client");
+        const auto width=integer(client,"width",1,INT32_MAX), height=integer(client,"height",1,INT32_MAX);
+        if(width>dimension_limit || height>dimension_limit || static_cast<std::uint64_t>(width)*height>pixel_limit)
+            throw Error("archive_resource_limit","JPEG exceeds dimension/pixel limits");
+        c.window.width=static_cast<int>(width); c.window.height=static_cast<int>(height);
+        const auto jpeg=frames / (stem+".jpg"); require_file(jpeg,image_limit,"archive_image_missing");
+        c.frame=read_image(jpeg,c.window.width,c.window.height,GUID_ContainerFormatJpeg);
+        c.frame.source_time_100ns=static_cast<std::int64_t>(time); c.method="arkocr";
+        loaded.id=package_id+"/"+stem;
+        loaded.metadata_json="{\"source_format\":\"arkocr-package/2\",\"frame_index\":"+digits+
+            ",\"manifest\":"+one_line_json(manifest_bytes)+",\"frame\":"+one_line_json(frame_bytes)+"}";
+    } catch(const winrt::hresult_error&) { throw Error("archive_metadata_invalid","Cannot read typed arkocr metadata"); }
     return loaded;
 }
 }
