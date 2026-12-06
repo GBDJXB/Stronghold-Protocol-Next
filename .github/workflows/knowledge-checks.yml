@@ -1,0 +1,21 @@
+name: Offline knowledge checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  knowledge:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r scripts/knowledge-requirements.txt
+      - run: python -B -X utf8 scripts/check_knowledge.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: knowledge-checks
+          path: build/knowledge-checks.json

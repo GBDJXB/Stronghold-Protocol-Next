@@ -1,0 +1,57 @@
+{
+  "format_version": 1,
+  "sources": [
+    {
+      "kind": "wiki_html",
+      "url": "https://prts.wiki/w/卫戍协议·规程/PRTS盟约记录",
+      "revision": 450448,
+      "original_sha256": "5c5c0e6c6cd8e34a26b10ceb6dbc0ac85cbd70ed31e9501a11e6fc8a3322da97",
+      "extraction": "Exact UTF-8 byte slices of the second tr (effect row) following each named b heading. No DOM serialization, tooltip removal or normalization. Offsets refer to archived record.html.",
+      "slices": [
+        {
+          "file": "sargonShip.effect.html",
+          "original_byte_start": 52080,
+          "original_byte_end_exclusive": 54929
+        },
+        {
+          "file": "arcaneShip.effect.html",
+          "original_byte_start": 562730,
+          "original_byte_end_exclusive": 564327
+        },
+        {
+          "file": "indomShip.effect.html",
+          "original_byte_start": 474697,
+          "original_byte_end_exclusive": 475094
+        },
+        {
+          "file": "visiShip.effect.html",
+          "original_byte_start": 395100,
+          "original_byte_end_exclusive": 395559
+        },
+        {
+          "file": "swiftShip.effect.html",
+          "original_byte_start": 290808,
+          "original_byte_end_exclusive": 291167
+        }
+      ]
+    },
+    {
+      "kind": "activity_json",
+      "url": "https://torappu.prts.wiki/gamedata/latest/excel/activity_table.json",
+      "revision": null,
+      "original_sha256": "5a40a41e4523a3ce84cbee1b60477fff9813d954510e9c42dea192dc3b56864e",
+      "extraction": "Select five complete bondInfoDict values at activity.AUTOCHESS.act3autochess.V3_1; JSON reserialized UTF-8 indent=2 without modifying selected values."
+    }
+  ],
+  "scope": "Partial effect-text and explicit-parameter regression only; synthetic table heading/member rows and activity container. No operator roster, full game coverage or current-client claim.",
+  "expected_origin": "expected.json manually transcribes visible rule text and labelled numeric facts in these archived rows; no importer or audit output is used to generate expectations.",
+  "files": {
+    "activity-bonds.json": "ed4e178ca5ed8cad5c844d4fdf577e53127fa775c2eaac9bf8c1038a6e1d9ff3",
+    "arcaneShip.effect.html": "efe20da3a78cceec489cc20dd5511a14419a6eff1eb0aaab035930c78f0a636f",
+    "indomShip.effect.html": "ce3f0c03852ae2ee60a0c45d27831a16593207c6daf6bc906555a2c7848e1763",
+    "sargonShip.effect.html": "cd394d7e5a8431cef501e7f0954cd6b7ecdfc4f958255b13eceffcdb3f2a6b87",
+    "swiftShip.effect.html": "863fa61a2ad0d27be7d1edaeb96d465efcf6c9ede395399391b4b5f928bb248e",
+    "visiShip.effect.html": "d459d18ff3f354133ef80b6f0e4cfb73815bf55829d8f105b51740e398fd2ec2",
+    "expected.json": "458a08d29e0a807f6c6ba6fdf0c4cd90749a07d7e8e5278b225bed47951615c6"
+  }
+}

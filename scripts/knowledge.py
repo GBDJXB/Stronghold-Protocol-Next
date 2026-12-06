@@ -167,17 +167,26 @@ def extract(raw, manifest):
     return records
 
 
-def extract_operators(soup, selected, table_positions):
-    matches = {name: [] for name in selected}
+def source_roster_tables(soup):
+    """Yield the fixed Wiki roster tables by section and direct header identity."""
     for table in soup.select('table.wikitable.mw-collapsible.mw-collapsed'):
+        section = table.find_previous('h2')
+        if section is None or section.get_text(strip=True) != '干员数据库':
+            continue
         body = table.find('tbody', recursive=False)
         if body is None:
             continue
         rows = body.find_all('tr', recursive=False)
         headers = [[cell.get_text(strip=True) for cell in row.find_all(['td', 'th'], recursive=False)]
                    for row in rows]
-        if not any(len(header) == 3 and header[1:] == ['盟约', '特质'] for header in headers):
+        if not any(header == ['预设/原型干员', '盟约', '特质'] for header in headers):
             continue
+        yield table, rows
+
+
+def extract_operators(soup, selected, table_positions):
+    matches = {name: [] for name in selected}
+    for table, rows in source_roster_tables(soup):
         for index, row in enumerate(rows, 1):
             cells = row.find_all('td', recursive=False)
             if not cells:
@@ -344,6 +353,9 @@ def query(args):
 
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
+    if len(sys.argv) > 1 and sys.argv[1] in ('sqlite-build', 'sql', 'select', 'compare'):
+        from knowledge_sqlite import main as sqlite_main
+        return sqlite_main(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     b = sub.add_parser('build')

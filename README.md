@@ -1,10 +1,12 @@
 # Stronghold-Protocol-Next
 
-独立的离线静态知识导入与盟约查询见 [静态知识快照](docs/static-knowledge.md)；与截图、OCR 和局面记录分离。
+独立的离线静态知识能力支持 [SQLite 构建与只读 SQL 查询](docs/static-knowledge-sqlite.md)，既有 [JSON 静态知识快照](docs/static-knowledge.md) 入口继续保留；与截图、OCR 和局面记录分离。
 
 明日方舟 PC 端「卫戍协议-规程」研究工具。当前提供单次、只读的 Windows Graphics Capture (WGC) 窗口截图与原图归档；另提供有限范围的离线分类与字段识别；不发送游戏输入，不实现策略或周期调度。
 
 ## 构建与离线检查
+
+静态知识的统一离线检查入口：`pwsh -File scripts/check-knowledge.ps1`。它执行 Python 语法与空白检查、JSON/SQLite 合成测试，并将检查前后源码 SHA256 写入 `build/knowledge-checks.json`；源码变化使该批次验收失败。`-StaticOnly` 仅执行静态检查。依赖使用 `python -m pip install -r scripts/knowledge-requirements.txt` 安装。GitHub Actions 使用相同入口；本地执行不读取屏幕。原生截图检查仍使用下述命令。
 
 环境为 Windows x64、Visual Studio 2022 MSVC v143、Windows SDK 10.0.26100.0 和 PowerShell。构建使用 Visual Studio Installer 的 `vswhere` 定位 MSBuild，不修改 PATH 或其他全局设置。
 

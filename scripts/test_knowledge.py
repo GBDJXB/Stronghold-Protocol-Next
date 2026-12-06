@@ -39,10 +39,16 @@ class KnowledgeCLI(unittest.TestCase):
         self.manifest.write_text(json.dumps(self.config), encoding='utf-8')
 
     def cli(self, *args, success=True):
-        result = subprocess.run([sys.executable, '-X', 'utf8', str(CLI), *map(str, args)],
+        command = [sys.executable, '-X', 'utf8', str(CLI), *map(str, args)]
+        result = subprocess.run(command,
                                 capture_output=True, text=True, encoding='utf-8')
-        self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
-        return json.loads(result.stdout)
+        diagnostic = (f'command: {command!r}\nreturncode: {result.returncode}\n'
+                      f'stdout:\n{result.stdout}\nstderr:\n{result.stderr}')
+        self.assertEqual(result.returncode, 0 if success else 1, diagnostic)
+        try:
+            return json.loads(result.stdout)
+        except json.JSONDecodeError:
+            self.fail(f'CLI did not return valid JSON\n{diagnostic}')
 
     def build(self, snapshot='one', success=True):
         return self.cli('build', '--source', self.source, '--manifest', self.manifest,
@@ -527,7 +533,7 @@ class OperatorKnowledgeCLI(unittest.TestCase):
                 self.assertEqual(self.operator(), old)
 
 
-ROSTER = '<table class="wikitable mw-collapsible mw-collapsed"><tbody>\n<tr><th>Tier test</th></tr><tr><th>Name</th><th>盟约</th><th>特质</th></tr>\n<tr><td><a title="Operator A">A</a></td><td>Example<br>Outside</td>\n<td><div style="position:absolute">Equipment</div>Receive one tool<span class="mdi-arrow-right"></span><p>Receive two tools</p></td></tr>\n</tbody></table>'
+ROSTER = '<h2>干员数据库</h2><table class="wikitable mw-collapsible mw-collapsed"><tbody>\n<tr><th>Tier test</th></tr><tr><th>预设/原型干员</th><th>盟约</th><th>特质</th></tr>\n<tr><td><a title="Operator A">A</a></td><td>Example<br>Outside</td>\n<td><div style="position:absolute">Equipment</div>Receive one tool<span class="mdi-arrow-right"></span><p>Receive two tools</p></td></tr>\n</tbody></table>'
 
 
 if __name__ == '__main__':

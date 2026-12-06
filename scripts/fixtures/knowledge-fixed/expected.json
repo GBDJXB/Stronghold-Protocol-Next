@@ -1,0 +1,33 @@
+{
+  "sargonShip": {
+    "effect_source_text": "【萨尔贡】干员开启技能时，所有【萨尔贡】干员攻击速度+12（至多+300），持续(5+0.22×层数)秒\n<在场6名不同的【萨尔贡】干员>【萨尔贡】干员每次开启技能时，在攻击范围内制造一个流沙地面。位于流沙地面上的敌人受到(20+0.025×层数)%的迟钝效果，每5秒造成一次(5000+25×层数)点法术伤害并束缚1秒；【萨尔贡】干员技能持续期间，攻击范围内的流沙地面使敌人的迟钝效果变为2倍，每秒受到(800+4×层数)点法术伤害",
+    "parameters": []
+  },
+  "arcaneShip": {
+    "effect_source_text": "【奥术】干员造成伤害时额外附加一次(20+0.4×层数)%攻击力的法术伤害\n<在场3名不同【奥术】干员>场上所有敌人每次受到伤害时法术抗性-1（至多(-30-0.05×层数)）；【奥术】干员攻击范围内的敌人隐匿效果失效",
+    "parameters": []
+  },
+  "indomShip": {
+    "effect_source_text": "地面干员被击倒时，有(18+0.4×层数)%概率立刻重新部署\n<在场3名不同【不屈】干员>地面干员被击倒时使场上所有干员技力+5",
+    "parameters": [["sp_change", 5.0, "+5", "skill_point"]]
+  },
+  "visiShip": {
+    "effect_source_text": "<每叠加10层>获得一次2资金\n<首次到达80层>所有【远见】干员购买价格永久-1资金\n<首次到达150层>所有【远见】干员购买价格额外永久-1资金\n整备区的【远见】干员也可用于激活盟约",
+    "parameters": [
+      ["covenant_layer_interval", 10.0, "10", "covenant_layer"],
+      ["funds_gain", 2.0, "2", "fund"],
+      ["covenant_layer_threshold", 80.0, "80", "covenant_layer"],
+      ["purchase_price_change", -1.0, "-1", "fund"],
+      ["covenant_layer_threshold", 150.0, "150", "covenant_layer"],
+      ["purchase_price_change", -1.0, "-1", "fund"]
+    ]
+  },
+  "swiftShip": {
+    "effect_source_text": "【迅捷】干员技能结束时有(20+0.35×层数)%概率立刻回复12点技力\n<达到40层>所有干员技能结束时有等概率额外回复15点技力",
+    "parameters": [
+      ["sp_recovery", 12.0, "12", "skill_point"],
+      ["covenant_layer_threshold", 40.0, "40", "covenant_layer"],
+      ["sp_recovery", 15.0, "15", "skill_point"]
+    ]
+  }
+}
