@@ -1,0 +1,2 @@
+# Fixtures are pinned by SHA256 of their exact bytes; never convert line endings.
+scripts/fixtures/** -text whitespace=cr-at-eol
