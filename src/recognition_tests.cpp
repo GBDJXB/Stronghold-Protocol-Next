@@ -1,5 +1,6 @@
 #include "stronghold/recognition.hpp"
 #include "stronghold/analysis.hpp"
+#include "stronghold/observation.hpp"
 #include "stronghold/state.hpp"
 #include <cstdlib>
 #include <array>

@@ -1,0 +1,220 @@
+#include "stronghold/screen_rules.hpp"
+#include <regex>
+#include <utility>
+namespace stronghold {
+namespace {
+template <class Enum, std::size_t N>
+const char* enum_name(Enum value, const char* const (&names)[N]) {
+    return names[static_cast<std::size_t>(value)];
+}
+
+const TextObservation& append_text_evidence(std::vector<std::string>& evidence,const char* name,
+                                            const TextObservation& reading) {
+    evidence.push_back(std::string(name)+"="+reading.text+";confidence="+std::to_string(reading.confidence));
+    return reading;
+}
+
+bool visible_combat_structure(const CombatStructureCounts& counts,std::vector<std::string>& evidence) {
+    evidence.push_back("combat_structure_return_red="+std::to_string(counts.return_red)+
+        ";counter_white="+std::to_string(counts.counter_white)+";view_ring="+std::to_string(counts.view_ring)+
+        ";visible_playfield_regions="+std::to_string(counts.visible_regions));
+    // Require visible local contrast throughout the playfield, rather than a
+    // surviving HUD above a black, flat, heavily dimmed or covered playfield.
+    return counts.return_red>=3000 && counts.counter_white>=250 && counts.view_ring>=48 && counts.visible_regions==6;
+}
+}
+
+const char* name(ScreenCategory category) {
+    static constexpr const char* names[]{"unknown","out_of_game","ordinary_in_game","special_in_game"};
+    return enum_name(category,names);
+}
+const char* name(SpecialView view) {
+    static constexpr const char* names[]{"information","result"};
+    return enum_name(view,names);
+}
+const char* name(Stage stage) {
+    static constexpr const char* names[]{"rest","combat","waiting"};
+    return enum_name(stage,names);
+}
+const char* reason_name(OutOfGameScreen screen) {
+    static constexpr const char* names[]{
+        "difficulty_selection_text","protocol_entry_text_anchors","main_menu_text_anchors"
+    };
+    return enum_name(screen,names);
+}
+const char* reason_name(SpecialMatch match) {
+    static constexpr const char* names[]{
+        "information_text_anchors","scrolled_information_text_anchors","result_text_anchors"
+    };
+    return enum_name(match,names);
+}
+const char* reason_name(OrdinaryReason reason) {
+    static constexpr const char* names[]{
+        "stable_rest_text_anchors","reviewed_combat_control_and_playfield_structure"
+    };
+    return enum_name(reason,names);
+}
+const char* reason_name(RejectReason reason) {
+    static constexpr const char* names[]{
+        "unsupported_dimensions","unsupported_loading_feedback","unsupported_reconnect_overlay",
+        "unsupported_result_overlay","unsupported_selected_operator","unsupported_resource_tooltip",
+        "unsupported_goal_tooltip","unsupported_covenant_tooltip",
+        "unsupported_combat_transition_animation","insufficient_supported_text"
+    };
+    return enum_name(reason,names);
+}
+const char* reason_name(FieldReason reason) {
+    static constexpr const char* names[]{
+        "screen_not_supported","stable_rest_phase_text","no_supported_visible_timer",
+        "shop_collapsed","unreadable_funds","funds_icon_not_supported","unsupported_funds_extent",
+        "stable_rest_funds_text","unreadable_enemy_progress","unfinished_enemy_progress_anchors",
+        "completed_enemy_progress_without_phase_anchor","finished_waiting_text","unreadable_tv_timer",
+        "rectified_tv_seconds_text"
+    };
+    return enum_name(reason,names);
+}
+
+SpecialView Special::view() const {
+    return match==SpecialMatch::Result ? SpecialView::Result : SpecialView::Information;
+}
+
+ClassifiedScreen classify(const ScreenObservations& observations) {
+    std::vector<std::string> evidence;
+    const auto read=[&](TextAnchor anchor) -> const TextObservation& {
+        return append_text_evidence(evidence,text_anchor_name(anchor),observations.text_at(anchor));
+    };
+    const auto finish=[&](Classification classification) {
+        return ClassifiedScreen{classification,std::move(evidence)};
+    };
+    // Loading feedback can retain perfectly readable menu anchors underneath.
+    const auto& feedback=read(TextAnchor::LoadingFeedback);
+    if(feedback.confidence>=.9 && feedback.text.find("正在提交反馈")!=std::string::npos)
+        return finish(Rejected{RejectReason::LoadingFeedback});
+    const auto& reconnect=read(TextAnchor::LoadingReconnect);
+    if(reconnect.confidence>=.9 && reconnect.text.find("等待重新连接中")!=std::string::npos)
+        return finish(Rejected{RejectReason::ReconnectOverlay});
+
+    const auto& title=read(TextAnchor::DifficultyTitle);
+    const auto& start=read(TextAnchor::DifficultyStart);
+    if(title.text=="请选择模拟难度" && title.confidence>=.95 &&
+       start.text=="开始模拟" && start.confidence>=.95)
+        return finish(OutOfGame{OutOfGameScreen::DifficultySelection});
+
+    const auto& database=read(TextAnchor::EntryDatabase);
+    const auto& objectives=read(TextAnchor::EntryObjectives);
+    if(database.text=="协议数据库" && database.confidence>=.95 &&
+       objectives.text=="关键目标" && objectives.confidence>=.95)
+        return finish(OutOfGame{OutOfGameScreen::ProtocolEntry});
+    const auto& terminal=read(TextAnchor::MainTerminal);
+    const auto& team=read(TextAnchor::MainTeam);
+    if(terminal.text=="终端" && terminal.confidence>=.8 && team.text=="编队" && team.confidence>=.9)
+        return finish(OutOfGame{OutOfGameScreen::MainMenu});
+
+    const auto& info_core=read(TextAnchor::InformationCore);
+    const auto& info_additional=read(TextAnchor::InformationAdditional);
+    const auto& info_leader=read(TextAnchor::InformationLeader);
+    if(info_core.text=="核心盟约" && info_core.confidence>=.95 &&
+       info_additional.text=="附加盟约" && info_additional.confidence>=.95 &&
+       info_leader.text=="敌方领袖" && info_leader.confidence>=.95)
+        return finish(Special{SpecialMatch::Information});
+    const auto& info_element=read(TextAnchor::InformationElement);
+    const auto& info_hidden=read(TextAnchor::InformationHidden);
+    if(info_leader.text=="敌方领袖" && info_leader.confidence>=.95 &&
+       info_element.text=="特训敌人·元素" && info_element.confidence>=.95 &&
+       info_hidden.text=="特训敌人·隐匿" && info_hidden.confidence>=.95)
+        return finish(Special{SpecialMatch::ScrolledInformation});
+
+    const auto& result_title=read(TextAnchor::ResultOverlay);
+    const auto& result_subtitle=read(TextAnchor::ResultSubtitle);
+    if(result_title.confidence>=.8 && result_title.text=="作战结束" &&
+       result_subtitle.confidence>=.8 && result_subtitle.text.find("完美作战")!=std::string::npos)
+        return finish(Special{SpecialMatch::Result});
+    if((result_title.confidence>=.8 && result_title.text.find("作战结束")!=std::string::npos) ||
+       (result_subtitle.confidence>=.8 && result_subtitle.text.find("完美作战")!=std::string::npos))
+        return finish(Rejected{RejectReason::ResultOverlay});
+    const auto& attack_range=read(TextAnchor::SelectedAttackRange);
+    if(attack_range.text=="攻击范围" && attack_range.confidence>=.95)
+        return finish(Rejected{RejectReason::SelectedOperator});
+    const auto& resource=read(TextAnchor::TooltipResource);
+    if(resource.text=="天空盒" && resource.confidence>=.95)
+        return finish(Rejected{RejectReason::ResourceTooltip});
+    const auto& protection=read(TextAnchor::TooltipProtection);
+    if(protection.text=="保护目标" && protection.confidence>=.95)
+        return finish(Rejected{RejectReason::GoalTooltip});
+    const auto& layers=read(TextAnchor::TooltipLayers);
+    if(layers.confidence>=.95 && layers.text.find("层数")!=std::string::npos)
+        return finish(Rejected{RejectReason::CovenantTooltip});
+
+    const auto& round=read(TextAnchor::RoundLabel);
+    const auto& rest=read(TextAnchor::RestPhase);
+    const auto& ready=read(TextAnchor::Ready);
+    const auto& refresh=read(TextAnchor::Refresh);
+    const auto& close=read(TextAnchor::ShopClose);
+    if(round.text=="回合" && round.confidence>=.95 && rest.text=="休息一下" && rest.confidence>=.95 &&
+       ready.text=="准备就绪" && ready.confidence>=.95 && close.confidence>=.95 &&
+       ((refresh.text=="刷新" && refresh.confidence>=.95 && close.text=="收起") || close.text=="展开"))
+        return finish(OrdinaryRest{close.text=="收起"});
+
+    const auto& escape=read(TextAnchor::CombatEscapeControl);
+    const auto& view_control=read(TextAnchor::CombatViewControl);
+    const auto& phase_animation=read(TextAnchor::CombatPhaseAnimation);
+    read(TextAnchor::EnemyProgress);
+    const auto& flare=observations.transition_flare;
+    if(flare.bloom>=50 || flare.max_bright_row>=40 ||
+       (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos))
+        return finish(Rejected{RejectReason::CombatTransitionAnimation});
+    if(round.text=="回合" && round.confidence>=.95 &&
+       escape.text=="ESC" && escape.confidence>=.95 && view_control.text=="查看" && view_control.confidence>=.95 &&
+       visible_combat_structure(observations.combat_structure,evidence))
+        return finish(OrdinaryCombat{});
+    return finish(Rejected{RejectReason::InsufficientSupportedText});
+}
+
+ParsedFields parse_fields(OrdinaryRest layout,const ScreenObservations& observations) {
+    ParsedFields fields;
+    fields.stage={Recognized<Stage>{Stage::Rest},FieldReason::StableRestPhaseText,
+        observations.text_at(TextAnchor::RestPhase),observations.general_model};
+    fields.remaining_time.reason=FieldReason::NoSupportedVisibleTimer;
+    if(!layout.shop_expanded) {
+        fields.funds.reason=FieldReason::ShopCollapsed;
+        return fields;
+    }
+
+    const auto& funds=append_text_evidence(fields.evidence,"funds",observations.funds_digits);
+    const auto& layout_counts=observations.funds_layout;
+    fields.evidence.push_back("funds_yellow_icon_pixels="+std::to_string(layout_counts.yellow_icon_pixels));
+    fields.funds={Unknown{},FieldReason::UnreadableFunds,funds,observations.character_model};
+    if(layout_counts.yellow_icon_pixels<200) fields.funds.reason=FieldReason::FundsIconNotSupported;
+    else if(layout_counts.outside_glyph) fields.funds.reason=FieldReason::UnsupportedFundsExtent;
+    else if(std::regex_match(funds.text,std::regex("[0-9]")) && funds.confidence>=.95) {
+        fields.funds.result=Recognized<int>{std::stoi(funds.text)};
+        fields.funds.reason=FieldReason::StableRestFundsText;
+    }
+    return fields;
+}
+
+ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations) {
+    ParsedFields fields;
+    const auto& waiting=append_text_evidence(fields.evidence,text_anchor_name(TextAnchor::WaitingPhase),
+        observations.text_at(TextAnchor::WaitingPhase));
+    const auto& progress=observations.text_at(TextAnchor::EnemyProgress);
+    fields.stage={Unknown{},FieldReason::UnreadableEnemyProgress,progress,observations.general_model};
+    if(std::regex_match(progress.text,std::regex("[0-9]{1,3}/[0-9]{1,3}")) && progress.confidence>=.95) {
+        const auto slash=progress.text.find('/');
+        if(std::stoi(progress.text.substr(0,slash))<std::stoi(progress.text.substr(slash+1))) {
+            fields.stage.result=Recognized<Stage>{Stage::Combat};
+            fields.stage.reason=FieldReason::UnfinishedEnemyProgressAnchors;
+        } else fields.stage.reason=FieldReason::CompletedEnemyProgressWithoutPhaseAnchor;
+    }
+    if(waiting.text=="作战结束,等待队友完成作战" && waiting.confidence>=.95)
+        fields.stage={Recognized<Stage>{Stage::Waiting},FieldReason::FinishedWaitingText,waiting,observations.general_model};
+
+    const auto& timer=append_text_evidence(fields.evidence,"tv_timer_quad",observations.tv_timer);
+    fields.remaining_time={Unknown{},FieldReason::UnreadableTvTimer,timer,observations.character_model};
+    if(std::regex_match(timer.text,std::regex("[0-9]{1,3}")) && timer.confidence>=.95) {
+        fields.remaining_time.result=Recognized<int>{std::stoi(timer.text)};
+        fields.remaining_time.reason=FieldReason::RectifiedTvSecondsText;
+    }
+    return fields;
+}
+}
