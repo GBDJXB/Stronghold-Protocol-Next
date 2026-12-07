@@ -145,8 +145,10 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
     std::cout << "recognition: arkocr state persistence rejected before filesystem writes passed\n";
 }
 }
+void run_screen_rules_tests();
 int run_recognition_tests() {
     try {
+        run_screen_rules_tests();
         {
             Frame source; source.width=1920; source.height=1200;
             source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
