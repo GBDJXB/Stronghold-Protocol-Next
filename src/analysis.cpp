@@ -60,6 +60,7 @@ Analysis analyze_capture(LoadedCapture source, OcrModels& models) {
         };
         apply_field(result.stage,fields->stage);
         apply_field(result.remaining_time,fields->remaining_time);
+        apply_field(result.round,fields->round);
         apply_field(result.funds,fields->funds);
         result.evidence.insert(result.evidence.end(),std::make_move_iterator(fields->evidence.begin()),
             std::make_move_iterator(fields->evidence.end()));

@@ -49,7 +49,7 @@ struct ScreenObservations {
     CombatStructureCounts combat_structure;
     TransitionFlareCounts transition_flare;
     FundsLayoutCounts funds_layout;
-    TextObservation funds_digits, tv_timer;
+    TextObservation round_digits, funds_digits, tv_timer;
     std::string runtime_version;
     ModelIdentity general_model, character_model;
 

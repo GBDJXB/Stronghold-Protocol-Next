@@ -129,28 +129,28 @@ int wmain(int argc, wchar_t** argv) {
             for(size_t i=0;i<result.evidence.size();++i) {
                 if(i) std::cout << ','; std::cout << quote_json(result.evidence[i]);
             }
-            std::cout << "],\"funds\":{\"status\":" << quote_json(result.funds.status)
-                << ",\"value\":" << (result.funds.value ? std::to_string(*result.funds.value) : "null")
-                << ",\"confidence\":" << result.funds.confidence
-                << ",\"reason\":" << quote_json(result.funds.reason)
-                << ",\"raw_text\":" << quote_json(result.funds.raw_text)
-                << ",\"model_sha256\":" << quote_json(result.funds.model_sha256)
-                << ",\"dictionary_sha256\":" << quote_json(result.funds.dictionary_sha256)
-                << "},\"stage\":{\"status\":" << quote_json(result.stage.status)
+            const auto write_numeric=[](const char* key,const NumericObservation& field) {
+                std::cout << ',' << quote_json(key) << ":{\"status\":" << quote_json(field.status)
+                    << ",\"value\":" << (field.value ? std::to_string(*field.value) : "null")
+                    << ",\"confidence\":" << field.confidence
+                    << ",\"reason\":" << quote_json(field.reason)
+                    << ",\"raw_text\":" << quote_json(field.raw_text)
+                    << ",\"model_sha256\":" << quote_json(field.model_sha256)
+                    << ",\"dictionary_sha256\":" << quote_json(field.dictionary_sha256) << '}';
+            };
+            std::cout << ']';
+            write_numeric("round",result.round);
+            write_numeric("funds",result.funds);
+            std::cout << ",\"stage\":{\"status\":" << quote_json(result.stage.status)
                 << ",\"value\":" << (result.stage.value?quote_json(*result.stage.value):"null")
                 << ",\"confidence\":" << result.stage.confidence
                 << ",\"reason\":" << quote_json(result.stage.reason)
                 << ",\"raw_text\":" << quote_json(result.stage.raw_text)
                 << ",\"model_sha256\":" << quote_json(result.stage.model_sha256)
                 << ",\"dictionary_sha256\":" << quote_json(result.stage.dictionary_sha256)
-                << "},\"remaining_time_unit\":\"seconds\",\"remaining_time\":{\"status\":" << quote_json(result.remaining_time.status)
-                << ",\"value\":" << (result.remaining_time.value?std::to_string(*result.remaining_time.value):"null")
-                << ",\"confidence\":" << result.remaining_time.confidence
-                << ",\"reason\":" << quote_json(result.remaining_time.reason)
-                << ",\"raw_text\":" << quote_json(result.remaining_time.raw_text)
-                << ",\"model_sha256\":" << quote_json(result.remaining_time.model_sha256)
-                << ",\"dictionary_sha256\":" << quote_json(result.remaining_time.dictionary_sha256)
-                << "},\"metadata\":" << result.source.metadata_json << "}\n";
+                << "},\"remaining_time_unit\":\"seconds\"";
+            write_numeric("remaining_time",result.remaining_time);
+            std::cout << ",\"metadata\":" << result.source.metadata_json << "}\n";
             return 0;
         }
         if (std::wstring(argv[1]) == L"inspect-state") {

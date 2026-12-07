@@ -321,6 +321,7 @@ void run_screen_rules_tests() {
             text_evidence("combat_phase_animation",combat.text_at(TextAnchor::CombatPhaseAnimation)),
             text_evidence("enemy_progress",combat.text_at(TextAnchor::EnemyProgress)),
             "combat_structure_return_red=3000;counter_white=250;view_ring=48;visible_playfield_regions=6",
+            text_evidence("round",combat.round_digits),
             text_evidence("waiting_phase",combat.text_at(TextAnchor::WaitingPhase)),
             text_evidence("tv_timer_quad",combat.tv_timer)
         };
@@ -366,11 +367,41 @@ void run_screen_rules_tests() {
             text_evidence("ready",rest.text_at(TextAnchor::Ready)),
             text_evidence("refresh",rest.text_at(TextAnchor::Refresh)),
             text_evidence("shop_close",rest.text_at(TextAnchor::ShopClose)),
+            text_evidence("round",rest.round_digits),
             text_evidence("funds",rest.funds_digits),
             "funds_yellow_icon_pixels=200"
         };
         check_equal(rest_evidence,expected_rest_evidence,"Expanded rest evidence order changed");
         std::cout << "recognition: screen rules evidence order passed\n";
+    }
+
+    {
+        auto observations=blank_observations();
+        observations.character_model={"round_model","round_dictionary"};
+        observations.round_digits={"1",.95};
+        const auto rest=parse_fields(OrdinaryRest{false},observations);
+        check_equal(expect_recognized(rest.round,FieldReason::RoundBoxDigits,
+            "round_box_digits","Readable rest round was not recognized"),1,"Rest round value changed");
+        check_equal(rest.round.reading.confidence,.95,"Round confidence changed");
+        check_equal(rest.round.model.model_sha256,observations.character_model.model_sha256,"Round model changed");
+        check_equal(rest.round.model.dictionary_sha256,observations.character_model.dictionary_sha256,
+            "Round dictionary changed");
+
+        observations.round_digits={"30",.99};
+        const auto combat=parse_fields(OrdinaryCombat{},observations);
+        check_equal(expect_recognized(combat.round,FieldReason::RoundBoxDigits,
+            "round_box_digits","Readable combat round was not recognized"),30,"Combat round value changed");
+
+        for(const auto& unreadable : {TextObservation{"?",.99},TextObservation{"123",.99},
+                                      TextObservation{"0",.99},TextObservation{"31",.99},
+                                      TextObservation{"1",.94}}) {
+            observations.round_digits=unreadable;
+            expect_unknown(parse_fields(OrdinaryRest{true},observations).round,
+                FieldReason::UnreadableRound,"unreadable_round","Invalid rest round was recognized");
+            expect_unknown(parse_fields(OrdinaryCombat{},observations).round,
+                FieldReason::UnreadableRound,"unreadable_round","Invalid combat round was recognized");
+        }
+        std::cout << "recognition: screen rules round passed\n";
     }
 
     {
@@ -383,7 +414,8 @@ void run_screen_rules_tests() {
         expect_rest_context(collapsed_fields);
         expect_unknown(collapsed_fields.funds,FieldReason::ShopCollapsed,
             "shop_collapsed","Collapsed shop funds status changed");
-        check(collapsed_fields.evidence.empty(),"Collapsed shop emitted funds evidence");
+        check_equal(collapsed_fields.evidence,std::vector<std::string>{text_evidence("round",collapsed.round_digits)},
+            "Collapsed shop field evidence changed");
 
         auto expanded=blank_observations();
         set(expanded,TextAnchor::RestPhase,"休息一下",.99);

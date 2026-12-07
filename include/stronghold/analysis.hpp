@@ -19,11 +19,12 @@ struct StageObservation {
 struct Analysis {
     StageObservation stage;
     NumericObservation remaining_time;
+    NumericObservation round;
     NumericObservation funds;
     LoadedCapture source;
     std::string category = "unknown", special_view, reason;
     std::vector<std::string> evidence;
-    std::string recognizer_version = "maa-structure-core-special-v8", runtime_version, model_sha256, dictionary_sha256;
+    std::string recognizer_version = "maa-structure-core-special-v9", runtime_version, model_sha256, dictionary_sha256;
 };
 Analysis analyze_capture(LoadedCapture source, OcrModels& models);
 Analysis analyze_capture_archive(const fs::path& directory, OcrModels& models);

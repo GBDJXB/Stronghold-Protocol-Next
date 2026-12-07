@@ -220,6 +220,8 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     result.funds_digits=read_crop(characters,view,{Anchor::Right,Dock::Bottom,1776,890,44,46});
     const auto face=timer_face(view);
     result.tv_timer=characters.read(face,0,0,face.width,face.height);
+    // Cover both the gray pill and cyan folder, clear of the round label to their left.
+    result.round_digits=read_crop(characters,view,{Anchor::Center,Dock::Top,716,27,61,39});
     return result;
 }
 }

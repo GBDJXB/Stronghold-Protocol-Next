@@ -34,7 +34,7 @@ enum class FieldReason {
     ShopCollapsed, UnreadableFunds, FundsIconNotSupported, UnsupportedFundsExtent,
     StableRestFundsText, UnreadableEnemyProgress, UnfinishedEnemyProgressAnchors,
     CompletedEnemyProgressWithoutPhaseAnchor, FinishedWaitingText, UnreadableTvTimer,
-    RectifiedTvSecondsText
+    RectifiedTvSecondsText, RoundBoxDigits, UnreadableRound
 };
 template <class T> struct Recognized { T value; };
 struct Unknown {};
@@ -46,7 +46,7 @@ template <class T> struct Field {
 };
 struct ParsedFields {
     Field<Stage> stage;
-    Field<int> remaining_time, funds;
+    Field<int> remaining_time, round, funds;
     std::vector<std::string> evidence;
 };
 ParsedFields parse_fields(OrdinaryRest layout, const ScreenObservations& observations);

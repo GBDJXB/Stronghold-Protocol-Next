@@ -14,6 +14,20 @@ const TextObservation& append_text_evidence(std::vector<std::string>& evidence,c
     return reading;
 }
 
+Field<int> parse_round(const ScreenObservations& observations,std::vector<std::string>& evidence) {
+    const auto& digits=append_text_evidence(evidence,"round",observations.round_digits);
+    static const std::regex one_or_two_digits("[0-9]{1,2}");
+    Field<int> field{Unknown{},FieldReason::UnreadableRound,digits,observations.character_model};
+    if(digits.confidence>=.95 && std::regex_match(digits.text,one_or_two_digits)) {
+        const int value=std::stoi(digits.text);
+        if(value>=1 && value<=30) {
+            field.result=Recognized<int>{value};
+            field.reason=FieldReason::RoundBoxDigits;
+        }
+    }
+    return field;
+}
+
 bool visible_combat_structure(const CombatStructureCounts& counts,std::vector<std::string>& evidence) {
     evidence.push_back("combat_structure_return_red="+std::to_string(counts.return_red)+
         ";counter_white="+std::to_string(counts.counter_white)+";view_ring="+std::to_string(counts.view_ring)+
@@ -69,7 +83,7 @@ const char* reason_name(FieldReason reason) {
         "shop_collapsed","unreadable_funds","funds_icon_not_supported","unsupported_funds_extent",
         "stable_rest_funds_text","unreadable_enemy_progress","unfinished_enemy_progress_anchors",
         "completed_enemy_progress_without_phase_anchor","finished_waiting_text","unreadable_tv_timer",
-        "rectified_tv_seconds_text"
+        "rectified_tv_seconds_text","round_box_digits","unreadable_round"
     };
     return enum_name(reason,names);
 }
@@ -172,6 +186,7 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
 
 ParsedFields parse_fields(OrdinaryRest layout,const ScreenObservations& observations) {
     ParsedFields fields;
+    fields.round=parse_round(observations,fields.evidence);
     fields.stage={Recognized<Stage>{Stage::Rest},FieldReason::StableRestPhaseText,
         observations.text_at(TextAnchor::RestPhase),observations.general_model};
     fields.remaining_time.reason=FieldReason::NoSupportedVisibleTimer;
@@ -195,6 +210,7 @@ ParsedFields parse_fields(OrdinaryRest layout,const ScreenObservations& observat
 
 ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations) {
     ParsedFields fields;
+    fields.round=parse_round(observations,fields.evidence);
     const auto& waiting=append_text_evidence(fields.evidence,text_anchor_name(TextAnchor::WaitingPhase),
         observations.text_at(TextAnchor::WaitingPhase));
     const auto& progress=observations.text_at(TextAnchor::EnemyProgress);
