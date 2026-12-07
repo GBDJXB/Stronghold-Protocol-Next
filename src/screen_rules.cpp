@@ -80,7 +80,7 @@ const char* reason_name(RejectReason reason) {
 const char* reason_name(FieldReason reason) {
     static constexpr const char* names[]{
         "screen_not_supported","stable_rest_phase_text","no_supported_visible_timer",
-        "shop_collapsed","unreadable_funds","funds_icon_not_supported","unsupported_funds_extent",
+        "shop_collapsed","unreadable_funds","funds_icon_not_supported","funds_glyph_outside_interior",
         "stable_rest_funds_text","unreadable_enemy_progress","unfinished_enemy_progress_anchors",
         "completed_enemy_progress_without_phase_anchor","finished_waiting_text","unreadable_tv_timer",
         "rectified_tv_seconds_text","round_box_digits","unreadable_round"
@@ -200,8 +200,9 @@ ParsedFields parse_fields(OrdinaryRest layout,const ScreenObservations& observat
     fields.evidence.push_back("funds_yellow_icon_pixels="+std::to_string(layout_counts.yellow_icon_pixels));
     fields.funds={Unknown{},FieldReason::UnreadableFunds,funds,observations.character_model};
     if(layout_counts.yellow_icon_pixels<200) fields.funds.reason=FieldReason::FundsIconNotSupported;
-    else if(layout_counts.outside_glyph) fields.funds.reason=FieldReason::UnsupportedFundsExtent;
-    else if(std::regex_match(funds.text,std::regex("[0-9]")) && funds.confidence>=.95) {
+    else if(layout_counts.outside_glyph) fields.funds.reason=FieldReason::FundsGlyphOutsideInterior;
+    else if(funds.confidence>=.95 && funds.text.size()==layout_counts.glyph_runs &&
+            std::regex_match(funds.text,std::regex("[0-9]{1,2}"))) {
         fields.funds.result=Recognized<int>{std::stoi(funds.text)};
         fields.funds.reason=FieldReason::StableRestFundsText;
     }

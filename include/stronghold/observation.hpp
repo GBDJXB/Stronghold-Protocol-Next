@@ -40,6 +40,7 @@ struct TransitionFlareCounts {
 struct FundsLayoutCounts {
     int yellow_icon_pixels = 0;
     bool outside_glyph = false;
+    std::size_t glyph_runs = 0;
 };
 struct ModelIdentity {
     std::string model_sha256, dictionary_sha256;

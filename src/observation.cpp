@@ -142,28 +142,49 @@ Frame timer_face(const ReferenceView& view) {
     }
     return target;
 }
-FundsLayoutCounts count_funds_layout(const ReferenceView& view) {
+Frame funds_glyphs(const ReferenceView& view,FundsLayoutCounts& layout) {
     // Layout guard for the yellow funds icon; never identify the white C counter as funds.
     const auto icon=view.crop({Anchor::Right,Dock::Bottom,1730,890,46,46});
-    int yellow_pixels=0;
     for(int y=0;y<icon.height;++y) for(int x=0;x<icon.width;++x) {
         const auto offset=(static_cast<size_t>(y)*icon.width+x)*3;
         const int r=icon.rgb[offset],g=icon.rgb[offset+1],b=icon.rgb[offset+2];
-        if(r>=120 && g>=100 && b<=110 && r*2>=b*3 && g*10>=b*13) ++yellow_pixels;
+        if(r>=120 && g>=100 && b<=110 && r*2>=b*3 && g*10>=b*13) ++layout.yellow_icon_pixels;
     }
-    // Only a single gold numeral in this layout is currently supported.
-    // Inspect the full right-hand amount space and crop border to reject clipped/extra glyphs.
-    const Region amount_region{Anchor::Right,Dock::Bottom,1772,890,128,46};
+    // Right/bottom reference coordinates on the 1920x1200 grid. The amount is
+    // between the icon (ends near 1767) and the tapered right rim (peaks at 1847).
+    constexpr Region amount_region{Anchor::Right,Dock::Bottom,1770,890,130,46};
+    constexpr int left=1772, top=896, right=1839, bottom=927;
     const auto amount=view.crop(amount_region);
-    bool outside_glyph=false;
-    for(int y=0;y<amount.height;++y) for(int x=0;x<amount.width;++x) {
-        if(x>=1778-amount_region.x && x<1816-amount_region.x &&
-           y>=896-amount_region.y && y<931-amount_region.y) continue;
-        const auto offset=(static_cast<size_t>(y)*amount.width+x)*3;
-        const int r=amount.rgb[offset],g=amount.rgb[offset+1],b=amount.rgb[offset+2];
-        if(r>=180 && g>=160 && b<=140 && r-b>=70) outside_glyph=true;
+    Frame glyphs{right-left,bottom-top,std::vector<std::uint8_t>((right-left)*(bottom-top)*3)};
+    std::array<bool,right-left> ink{};
+    for(int y=amount_region.y;y<amount_region.y+amount.height;++y) {
+        // Follow the upper diagonal, vertical tip and lower diagonal of the rim.
+        const int rim=std::min({1846,y+939,2762-y});
+        for(int x=amount_region.x;x<amount_region.x+amount.width;++x) {
+            const auto offset=(static_cast<size_t>(y-amount_region.y)*amount.width+x-amount_region.x)*3;
+            const int r=amount.rgb[offset],g=amount.rgb[offset+1],b=amount.rgb[offset+2];
+            if(r<180 || g<160 || b>140 || r-b<70) continue;
+
+            const bool in_rim_band=x<=rim+5 && (x>=rim-8 || y<top || y>=bottom);
+            if(in_rim_band) continue;
+            if(x<=left || x>=right-1 || y<=top || y>=bottom-1 || x==rim-9) {
+                layout.outside_glyph=true;
+                continue;
+            }
+
+            // Isolate the bright glyph pixels from the translucent background.
+            const auto at=(static_cast<size_t>(y-top)*glyphs.width+x-left)*3;
+            std::fill_n(glyphs.rgb.data()+at,3,std::uint8_t{255});
+            ink[x-left]=true;
+        }
     }
-    return {yellow_pixels,outside_glyph};
+    // Require the OCR length to account for every separated run of glyph ink.
+    bool previous=false;
+    for(bool column : ink) {
+        if(column && !previous) ++layout.glyph_runs;
+        previous=column;
+    }
+    return glyphs;
 }
 struct TextRegion { const char* name; Region region; };
 constexpr auto text_regions=std::to_array<TextRegion>({
@@ -213,11 +234,11 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
         result.text[index]=read_crop(general,view,text_regions[index].region);
     result.combat_structure=count_combat_structure(view);
     result.transition_flare=count_transition_flare(view);
-    result.funds_layout=count_funds_layout(view);
 
     auto& characters=models.characters();
     result.character_model={characters.model_sha256,characters.dictionary_sha256};
-    result.funds_digits=read_crop(characters,view,{Anchor::Right,Dock::Bottom,1776,890,44,46});
+    const auto amount=funds_glyphs(view,result.funds_layout);
+    if(result.funds_layout.glyph_runs>0) result.funds_digits=characters.read(amount,0,0,amount.width,amount.height);
     const auto face=timer_face(view);
     result.tv_timer=characters.read(face,0,0,face.width,face.height);
     // Cover both the gray pill and cyan folder, clear of the round label to their left.

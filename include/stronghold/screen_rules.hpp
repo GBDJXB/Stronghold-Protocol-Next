@@ -31,7 +31,7 @@ ClassifiedScreen classify(const ScreenObservations& observations);
 enum class Stage { Rest, Combat, Waiting };
 enum class FieldReason {
     ScreenNotSupported, StableRestPhaseText, NoSupportedVisibleTimer,
-    ShopCollapsed, UnreadableFunds, FundsIconNotSupported, UnsupportedFundsExtent,
+    ShopCollapsed, UnreadableFunds, FundsIconNotSupported, FundsGlyphOutsideInterior,
     StableRestFundsText, UnreadableEnemyProgress, UnfinishedEnemyProgressAnchors,
     CompletedEnemyProgressWithoutPhaseAnchor, FinishedWaitingText, UnreadableTvTimer,
     RectifiedTvSecondsText, RoundBoxDigits, UnreadableRound

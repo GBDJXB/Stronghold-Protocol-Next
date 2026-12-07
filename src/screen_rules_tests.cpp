@@ -336,7 +336,7 @@ void run_screen_rules_tests() {
         set(rest,TextAnchor::Refresh,"刷新",.95);
         set(rest,TextAnchor::ShopClose,"收起",.95);
         rest.funds_digits={"7",.99};
-        rest.funds_layout={200,false};
+        rest.funds_layout={200,false,1};
         const auto rest_screen=classify(rest);
         classification<OrdinaryRest>(rest_screen,"Rest evidence fixture changed");
         const auto rest_fields=parse_fields(OrdinaryRest{true},rest);
@@ -409,7 +409,7 @@ void run_screen_rules_tests() {
         set(collapsed,TextAnchor::RestPhase,"休息一下",.99);
         set(collapsed,TextAnchor::WaitingPhase,"unused",.99);
         collapsed.funds_digits={"7",.99};
-        collapsed.funds_layout={200,false};
+        collapsed.funds_layout={200,false,1};
         const auto collapsed_fields=parse_fields(OrdinaryRest{false},collapsed);
         expect_rest_context(collapsed_fields);
         expect_unknown(collapsed_fields.funds,FieldReason::ShopCollapsed,
@@ -422,7 +422,7 @@ void run_screen_rules_tests() {
 
         auto missing_icon=expanded;
         missing_icon.funds_digits={"7",.99};
-        missing_icon.funds_layout={199,false};
+        missing_icon.funds_layout={199,false,1};
         const auto missing_icon_fields=parse_fields(OrdinaryRest{true},missing_icon);
         expect_rest_context(missing_icon_fields);
         expect_unknown(missing_icon_fields.funds,FieldReason::FundsIconNotSupported,
@@ -430,23 +430,40 @@ void run_screen_rules_tests() {
 
         auto outside_glyph=expanded;
         outside_glyph.funds_digits={"7",.99};
-        outside_glyph.funds_layout={200,true};
+        outside_glyph.funds_layout={200,true,1};
         const auto outside_glyph_fields=parse_fields(OrdinaryRest{true},outside_glyph);
         expect_rest_context(outside_glyph_fields);
-        expect_unknown(outside_glyph_fields.funds,FieldReason::UnsupportedFundsExtent,
-            "unsupported_funds_extent","Funds extent guard changed");
+        expect_unknown(outside_glyph_fields.funds,FieldReason::FundsGlyphOutsideInterior,
+            "funds_glyph_outside_interior","Funds extent guard changed");
 
         auto two_digits=expanded;
-        two_digits.funds_digits={"12",.99};
-        two_digits.funds_layout={200,false};
+        two_digits.funds_digits={"12",.95};
+        two_digits.funds_layout={200,false,2};
         const auto two_digit_fields=parse_fields(OrdinaryRest{true},two_digits);
         expect_rest_context(two_digit_fields);
-        expect_unknown(two_digit_fields.funds,FieldReason::UnreadableFunds,
-            "unreadable_funds","Current single-digit funds rule changed");
+        const auto two_digit_funds=expect_recognized(two_digit_fields.funds,FieldReason::StableRestFundsText,
+            "stable_rest_funds_text","Two-digit funds were not recognized");
+        check(two_digit_funds==12,"Two-digit funds value changed");
+
+        auto three_digits=expanded;
+        three_digits.funds_digits={"123",.99};
+        three_digits.funds_layout={200,false,3};
+        expect_unknown(parse_fields(OrdinaryRest{true},three_digits).funds,FieldReason::UnreadableFunds,
+            "unreadable_funds","Three-digit funds were accepted");
+
+        auto low_confidence=two_digits;
+        low_confidence.funds_digits.confidence=.949;
+        expect_unknown(parse_fields(OrdinaryRest{true},low_confidence).funds,FieldReason::UnreadableFunds,
+            "unreadable_funds","Low-confidence funds were accepted");
+
+        auto partial_read=two_digits;
+        partial_read.funds_digits={"1",.99};
+        expect_unknown(parse_fields(OrdinaryRest{true},partial_read).funds,FieldReason::UnreadableFunds,
+            "unreadable_funds","Funds with a missing OCR glyph were accepted");
 
         auto single_digit=expanded;
         single_digit.funds_digits={"7",.99};
-        single_digit.funds_layout={200,false};
+        single_digit.funds_layout={200,false,1};
         const auto single_digit_fields=parse_fields(OrdinaryRest{true},single_digit);
         expect_rest_context(single_digit_fields);
         const auto funds=expect_recognized(single_digit_fields.funds,FieldReason::StableRestFundsText,
