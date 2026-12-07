@@ -149,18 +149,18 @@ Frame timer_face(const ReferenceView& view) {
 }
 }
 
-Analysis analyze_capture_archive(const fs::path& directory, const fs::path& maa_root) {
-    return analyze_capture(load_capture_archive(directory),maa_root);
+Analysis analyze_capture_archive(const fs::path& directory, OcrModels& models) {
+    return analyze_capture(load_capture_archive(directory),models);
 }
 
-Analysis analyze_capture(LoadedCapture source, const fs::path& maa_root) {
+Analysis analyze_capture(LoadedCapture source, OcrModels& models) {
     Analysis result; result.source = std::move(source);
     const auto& frame = result.source.capture.frame;
     if(!supported_layout(frame.width,frame.height)) {
         result.reason = "unsupported_dimensions"; return result;
     }
     const ReferenceView view(frame);
-    NeuralTextRecognizer recognizer(maa_root);
+    auto& recognizer=models.general();
     result.runtime_version = recognizer.runtime_version;
     result.model_sha256 = recognizer.model_sha256;
     result.dictionary_sha256 = recognizer.dictionary_sha256;
@@ -255,7 +255,7 @@ Analysis analyze_capture(LoadedCapture source, const fs::path& maa_root) {
             result.stage={"recognized", "rest", rest.confidence, "stable_rest_phase_text", rest.text, result.model_sha256, result.dictionary_sha256};
             result.remaining_time.reason="no_supported_visible_timer";
             if(close.text=="展开") { result.funds.reason="shop_collapsed"; return result; }
-            NeuralTextRecognizer numeric_recognizer(maa_root,TextModel::Characters);
+            auto& numeric_recognizer=models.characters();
             result.funds.model_sha256=numeric_recognizer.model_sha256;
             result.funds.dictionary_sha256=numeric_recognizer.dictionary_sha256;
             const auto funds=read_crop(numeric_recognizer,view,{Anchor::Right,Dock::Bottom,1776,890,44,46});
@@ -314,7 +314,7 @@ Analysis analyze_capture(LoadedCapture source, const fs::path& maa_root) {
                 }
                 if(waiting.text=="作战结束,等待队友完成作战" && waiting.confidence>=.95)
                     result.stage={"recognized","waiting",waiting.confidence,"finished_waiting_text",waiting.text,result.model_sha256,result.dictionary_sha256};
-                NeuralTextRecognizer numeric_recognizer(maa_root,TextModel::Characters);
+                auto& numeric_recognizer=models.characters();
                 result.remaining_time.model_sha256=numeric_recognizer.model_sha256;
                 result.remaining_time.dictionary_sha256=numeric_recognizer.dictionary_sha256;
                 const auto face=timer_face(view);

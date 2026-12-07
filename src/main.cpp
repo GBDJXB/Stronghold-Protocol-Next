@@ -112,8 +112,9 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (std::wstring(argv[1]) == L"analyze-archive") {
             const auto options=parse_archive_options(argc,argv,true);
-            const auto result=options.frame ? analyze_capture(load_arkocr_frame(options.archive,*options.frame),options.maa_root) :
-                analyze_capture_archive(options.archive,options.maa_root);
+            OcrModels models(options.maa_root);
+            const auto result=options.frame ? analyze_capture(load_arkocr_frame(options.archive,*options.frame),models) :
+                analyze_capture_archive(options.archive,models);
             const auto state_file=options.state_output ? save_state_record(result,*options.state_output) : fs::path{};
             std::cout << "{\"ok\":true,\"frame_id\":" << quote_json(result.source.id)
                 << ",\"state_record\":" << (state_file.empty()?"null":quote_json(utf8(state_file.wstring())))

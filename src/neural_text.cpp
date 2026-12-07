@@ -1,4 +1,4 @@
-#include "stronghold/analysis.hpp"
+#include "stronghold/neural_text.hpp"
 #include "../third_party/onnxruntime_c_api.h"
 #include <windows.h>
 #include <bcrypt.h>
@@ -10,6 +10,7 @@
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 #pragma comment(lib, "bcrypt.lib")
 namespace stronghold {
 namespace {
@@ -94,6 +95,15 @@ NeuralTextRecognizer::NeuralTextRecognizer(const fs::path& maa_root, TextModel s
     p.check(p.api->CreateCpuMemoryInfo(OrtArenaAllocator,OrtMemTypeDefault,&p.memory));
 }
 NeuralTextRecognizer::~NeuralTextRecognizer()=default;
+OcrModels::OcrModels(fs::path root):maa_root(std::move(root)) {}
+NeuralTextRecognizer& OcrModels::general() {
+    if(!general_model) general_model=std::make_unique<NeuralTextRecognizer>(maa_root);
+    return *general_model;
+}
+NeuralTextRecognizer& OcrModels::characters() {
+    if(!characters_model) characters_model=std::make_unique<NeuralTextRecognizer>(maa_root,TextModel::Characters);
+    return *characters_model;
+}
 TextObservation NeuralTextRecognizer::read(const Frame& frame,int x,int y,int width,int height) {
     if(frame.width<=0 || frame.height<=0 || width<=0 || height<=0 || x<0 || y<0 ||
        width>frame.width || height>frame.height || x>frame.width-width || y>frame.height-height ||
