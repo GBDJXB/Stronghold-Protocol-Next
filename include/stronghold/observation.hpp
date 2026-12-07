@@ -22,10 +22,10 @@ bool supported_layout(int width, int height);
 
 enum class TextAnchor {
     LoadingFeedback, LoadingReconnect, DifficultyTitle, DifficultyStart,
-    EntryDatabase, EntryObjectives, MainTerminal, MainTeam, InformationCore,
-    InformationAdditional, InformationLeader, InformationElement, InformationHidden,
-    ResultOverlay, ResultSubtitle, SelectedAttackRange, TooltipResource,
-    TooltipProtection, TooltipLayers, RoundLabel, RestPhase, Ready, Refresh,
+    EntryDatabase, EntryObjectives, MainTerminal, MainTeam,
+    InformationLeader, InformationTrainingFirst, InformationTrainingSecond,
+    ResultOverlay, ResultSubtitle, SelectedAttackRange, TooltipProtection,
+    RoundLabel, RestPhase, Ready, Refresh,
     ShopClose, CombatEscapeControl, CombatViewControl, CombatPhaseAnimation,
     EnemyProgress, WaitingPhase, Count
 };
@@ -51,6 +51,8 @@ struct ScreenObservations {
     TransitionFlareCounts transition_flare;
     FundsLayoutCounts funds_layout;
     int countdown_green_pixels = 0;
+    TextObservation covenant_activation;
+    std::array<TextObservation,2> role_skill_headings;
     TextObservation round_digits, funds_digits, tv_timer, countdown_digits;
     std::string runtime_version;
     ModelIdentity general_model, character_model;

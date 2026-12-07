@@ -24,7 +24,7 @@ struct Analysis {
     LoadedCapture source;
     std::string category = "unknown", special_view, reason;
     std::vector<std::string> evidence;
-    std::string recognizer_version = "maa-structure-core-special-v9", runtime_version, model_sha256, dictionary_sha256;
+    std::string recognizer_version = "maa-structure-core-special-v10", runtime_version, model_sha256, dictionary_sha256;
 };
 Analysis analyze_capture(LoadedCapture source, OcrModels& models);
 Analysis analyze_capture_archive(const fs::path& directory, OcrModels& models);

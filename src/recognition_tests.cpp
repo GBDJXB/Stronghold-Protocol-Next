@@ -312,6 +312,18 @@ int run_recognition_tests() {
                 state_error("state_invalid",[&]{load_state_record(corrupt);});
             }
         }
+        for(const auto* view : {"covenant_overlay","role_skill_overlay","information"}) {
+            auto special=observation;
+            special.category="special_in_game";
+            special.special_view=view;
+            special.model_sha256=std::string(64,'e');
+            special.dictionary_sha256=std::string(64,'f');
+            special.runtime_version="synthetic-runtime";
+            const auto historical=load_state_record(save_state_record(special,root/L"special-history"));
+            if(historical.special_view!=view || historical.category!="special_in_game" ||
+               historical.observation_status!="historical")
+                throw Error("test_failed","Special state did not round-trip as historical");
+        }
         if(fs::exists(root/L"invalid-classifier-output")) throw Error("test_failed","Incomplete classifier state was published");
         const auto unsupported=load_state_record(unknown_file);
         if(!unsupported.model_sha256.empty() || !unsupported.dictionary_sha256.empty() || !unsupported.runtime_version.empty())
@@ -466,7 +478,8 @@ int run_recognition_tests() {
             const auto special=analyze_capture_archive(sample,models);
             if(special.category!="special_in_game" || special.funds.status!="unknown" || special.funds.value || special.stage.status!="unknown" || special.stage.value || special.remaining_time.status!="unknown" || special.remaining_time.value || special.source.id.empty())
                 throw Error("test_failed","Supported development special view was not recognized with unknown ordinary fields and own source");
-            if(special.special_view!="information" && special.special_view!="result")
+            if(special.special_view!="result" && special.special_view!="covenant_overlay" &&
+               special.special_view!="role_skill_overlay")
                 throw Error("test_failed","Special subtype missing");
             const auto special_file=save_state_record(special,root/L"special-history");
             const auto historical=load_state_record(special_file);

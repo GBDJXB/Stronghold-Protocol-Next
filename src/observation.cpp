@@ -1,6 +1,7 @@
 #include "stronghold/observation.hpp"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 namespace stronghold {
 bool supported_layout(int width, int height) {
     // Measured: 4:3 (1440x1080) through 2558x1343. Below UI scale 0.75 the
@@ -195,6 +196,86 @@ Frame funds_glyphs(const ReferenceView& view,FundsLayoutCounts& layout) {
     }
     return glyphs;
 }
+int brightness(const Frame& frame,int x,int y) {
+    const auto at=(static_cast<std::size_t>(y)*frame.width+x)*3;
+    return std::max({frame.rgb[at],frame.rgb[at+1],frame.rgb[at+2]});
+}
+
+struct HeaderEdge { int segments=0, contrast=0; };
+
+HeaderEdge header_edge(const Frame& frame,int x,int y,int spacing) {
+    // The thin frame sits above a dark translucent band spanning the panel.
+    HeaderEdge edge;
+    for(int i=1;i<=6;++i) {
+        const int column=x+i*spacing;
+        const int outside=brightness(frame,column,y-7);
+        const int inside=brightness(frame,column,y+7);
+        if(inside<=58 && outside-inside>=14) {
+            ++edge.segments;
+            edge.contrast+=outside-inside;
+        }
+    }
+    return edge;
+}
+
+int icon_outline(const Frame& frame,int x,int y) {
+    // Compare the circumference with the pixels on either side of the ring.
+    // The ring may be gray, partly colored or completely filled.
+    constexpr std::array<std::array<int,2>,16> directions{{
+        {100,0},{92,38},{71,71},{38,92},{0,100},{-38,92},{-71,71},{-92,38},
+        {-100,0},{-92,-38},{-71,-71},{-38,-92},{0,-100},{38,-92},{71,-71},{92,-38}
+    }};
+    int points=0;
+    for(auto [dx,dy] : directions) {
+        const auto sample=[&](int r){return brightness(frame,x+dx*r/100,y+dy*r/100);};
+        const int ring=std::max({sample(35),sample(37),sample(39)});
+        if(ring>=61 && ring>=std::max(sample(27),sample(46))+12) ++points;
+    }
+    return points;
+}
+
+TextObservation read_covenant_activation(const ReferenceView& view,NeuralTextRecognizer& general) {
+    // Search for the panel and its icon together. The icon sits near the head
+    // of the panel, regardless of the HUD icon that was used to open it.
+    const Region search{Anchor::Center,Dock::Top,190,164,1490,334};
+    const auto image=view.crop(search);
+    int best=0,best_x=0,best_y=0;
+    for(int y=12;y<=186;y+=2) for(int x=30;x<=550;x+=2) {
+        const int segments=header_edge(image,x,y,115).segments;
+        if(segments<4) continue;
+        const int outline=icon_outline(image,x+68,y+76);
+        if(outline<7) continue;
+        const int score=outline*7+segments;
+        if(score>best) { best=score; best_x=x; best_y=y; }
+    }
+    if(best==0) return {};
+    // This row contains an activation fraction even for covenants with no
+    // layer chip. The nearby covenant title is outside the crop.
+    return general.read(image,best_x+122,best_y+77,225,37);
+}
+
+std::array<TextObservation,2> read_role_skill_headings(const ReferenceView& view,NeuralTextRecognizer& general) {
+    // The role panel opens immediately left of the right-docked avatar.
+    const Region search{Anchor::Right,Dock::Top,1118,180,590,205};
+    const auto image=view.crop(search);
+    HeaderEdge best;
+    int top=0,first=0;
+    for(int y=12;y<=75;++y) {
+        const auto edge=header_edge(image,19,y,81);
+        if(edge.segments>best.segments) first=y;
+        if(edge.segments>best.segments || (edge.segments==best.segments && edge.contrast>best.contrast)) {
+            best=edge;
+            top=y;
+        }
+    }
+    if(best.segments<4) return {};
+    auto primary=general.read(image,46,top+72,347,37);
+    // A scaled border can cover more than one row. The alternate crop
+    // preserves brackets when OCR drops them near the edge of the main crop.
+    auto alternate=first==top ? TextObservation{} : general.read(image,46,first+77,347,37);
+    return {std::move(primary),std::move(alternate)};
+}
+
 struct TextRegion { const char* name; Region region; };
 constexpr auto text_regions=std::to_array<TextRegion>({
     {"loading_feedback",{Anchor::Center,Dock::Bottom,1086,1095,280,45}},
@@ -205,17 +286,13 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"entry_objectives",{Anchor::Left,Dock::Bottom,225,892,142,44}},
     {"main_terminal",{Anchor::Right,Dock::Top,1290,228,200,111}},
     {"main_team",{Anchor::Right,Dock::Top,974,515,133,79}},
-    {"information_core",{Anchor::Left,Dock::Top,108,192,165,49}},
-    {"information_additional",{Anchor::Left,Dock::Top,108,507,165,48}},
-    {"information_leader",{Anchor::Right,Dock::Top,1594,485,160,42}},
-    {"information_element",{Anchor::Right,Dock::Top,1560,671,211,39}},
-    {"information_hidden",{Anchor::Right,Dock::Top,1560,747,211,39}},
+    {"information_leader",{Anchor::Right,Dock::Top,1522,485,232,42}},
+    {"information_training_first",{Anchor::Right,Dock::Top,1488,671,283,39}},
+    {"information_training_second",{Anchor::Right,Dock::Top,1488,747,283,39}},
     {"result_overlay",{Anchor::Center,Dock::Middle,1025,548,244,65}},
     {"result_subtitle",{Anchor::Center,Dock::Middle,1034,616,164,43}},
     {"selected_attack_range",{Anchor::Left,Dock::Middle,190,503,96,31}},
-    {"tooltip_resource",{Anchor::Center,Dock::Top,1162,248,99,41}},
     {"tooltip_protection",{Anchor::Center,Dock::Top,1478,200,119,36}},
-    {"tooltip_layers",{Anchor::Center,Dock::Top,1419,260,91,37}},
     {"round_label",{Anchor::Center,Dock::Top,666,34,57,33}},
     {"rest_phase",{Anchor::Center,Dock::Top,940,30,112,36}},
     {"ready",{Anchor::Right,Dock::Top,1750,153,120,42}},
@@ -241,6 +318,8 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     result.general_model={general.model_sha256,general.dictionary_sha256};
     for(std::size_t index=0;index<text_regions.size();++index)
         result.text[index]=read_crop(general,view,text_regions[index].region);
+    result.covenant_activation=read_covenant_activation(view,general);
+    result.role_skill_headings=read_role_skill_headings(view,general);
     result.combat_structure=count_combat_structure(view);
     result.transition_flare=count_transition_flare(view);
 

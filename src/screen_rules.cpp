@@ -1,5 +1,6 @@
 #include "stronghold/screen_rules.hpp"
 #include <regex>
+#include <string_view>
 #include <utility>
 namespace stronghold {
 namespace {
@@ -43,7 +44,7 @@ const char* name(ScreenCategory category) {
     return enum_name(category,names);
 }
 const char* name(SpecialView view) {
-    static constexpr const char* names[]{"information","result"};
+    static constexpr const char* names[]{"result","covenant_overlay","role_skill_overlay"};
     return enum_name(view,names);
 }
 const char* name(Stage stage) {
@@ -56,11 +57,11 @@ const char* reason_name(OutOfGameScreen screen) {
     };
     return enum_name(screen,names);
 }
-const char* reason_name(SpecialMatch match) {
+const char* reason_name(SpecialView view) {
     static constexpr const char* names[]{
-        "information_text_anchors","scrolled_information_text_anchors","result_text_anchors"
+        "result_text_anchors","covenant_panel_activation","role_skill_panel_heading"
     };
-    return enum_name(match,names);
+    return enum_name(view,names);
 }
 const char* reason_name(OrdinaryReason reason) {
     static constexpr const char* names[]{
@@ -71,8 +72,8 @@ const char* reason_name(OrdinaryReason reason) {
 const char* reason_name(RejectReason reason) {
     static constexpr const char* names[]{
         "unsupported_dimensions","unsupported_loading_feedback","unsupported_reconnect_overlay",
-        "unsupported_result_overlay","unsupported_selected_operator","unsupported_resource_tooltip",
-        "unsupported_goal_tooltip","unsupported_covenant_tooltip",
+        "unsupported_result_overlay","unsupported_selected_operator",
+        "unsupported_goal_tooltip","unsupported_information_page",
         "unsupported_combat_transition_animation","insufficient_supported_text"
     };
     return enum_name(reason,names);
@@ -86,10 +87,6 @@ const char* reason_name(FieldReason reason) {
         "rectified_tv_seconds_text","round_box_digits","unreadable_round","countdown_digits","unreadable_countdown"
     };
     return enum_name(reason,names);
-}
-
-SpecialView Special::view() const {
-    return match==SpecialMatch::Result ? SpecialView::Result : SpecialView::Information;
 }
 
 ClassifiedScreen classify(const ScreenObservations& observations) {
@@ -124,40 +121,54 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     if(terminal.text=="终端" && terminal.confidence>=.8 && team.text=="编队" && team.confidence>=.9)
         return finish(OutOfGame{OutOfGameScreen::MainMenu});
 
-    const auto& info_core=read(TextAnchor::InformationCore);
-    const auto& info_additional=read(TextAnchor::InformationAdditional);
     const auto& info_leader=read(TextAnchor::InformationLeader);
-    if(info_core.text=="核心盟约" && info_core.confidence>=.95 &&
-       info_additional.text=="附加盟约" && info_additional.confidence>=.95 &&
-       info_leader.text=="敌方领袖" && info_leader.confidence>=.95)
-        return finish(Special{SpecialMatch::Information});
-    const auto& info_element=read(TextAnchor::InformationElement);
-    const auto& info_hidden=read(TextAnchor::InformationHidden);
-    if(info_leader.text=="敌方领袖" && info_leader.confidence>=.95 &&
-       info_element.text=="特训敌人·元素" && info_element.confidence>=.95 &&
-       info_hidden.text=="特训敌人·隐匿" && info_hidden.confidence>=.95)
-        return finish(Special{SpecialMatch::ScrolledInformation});
+    const auto& info_first=read(TextAnchor::InformationTrainingFirst);
+    const auto& info_second=read(TextAnchor::InformationTrainingSecond);
+    const auto training=[](const TextObservation& line) {
+        return line.confidence>=.90 && line.text.starts_with("特训敌人");
+    };
+    // The enemy sidebar remains pinned while the left pane scrolls.
+    if(info_leader.text.ends_with("敌方领袖") && info_leader.confidence>=.80 &&
+       training(info_first) && training(info_second))
+        return finish(Rejected{RejectReason::InformationPage});
 
     const auto& result_title=read(TextAnchor::ResultOverlay);
     const auto& result_subtitle=read(TextAnchor::ResultSubtitle);
     if(result_title.confidence>=.8 && result_title.text=="作战结束" &&
        result_subtitle.confidence>=.8 && result_subtitle.text.find("完美作战")!=std::string::npos)
-        return finish(Special{SpecialMatch::Result});
+        return finish(Special{SpecialView::Result});
     if((result_title.confidence>=.8 && result_title.text.find("作战结束")!=std::string::npos) ||
        (result_subtitle.confidence>=.8 && result_subtitle.text.find("完美作战")!=std::string::npos))
         return finish(Rejected{RejectReason::ResultOverlay});
     const auto& attack_range=read(TextAnchor::SelectedAttackRange);
     if(attack_range.text=="攻击范围" && attack_range.confidence>=.95)
         return finish(Rejected{RejectReason::SelectedOperator});
-    const auto& resource=read(TextAnchor::TooltipResource);
-    if(resource.text=="天空盒" && resource.confidence>=.95)
-        return finish(Rejected{RejectReason::ResourceTooltip});
     const auto& protection=read(TextAnchor::TooltipProtection);
     if(protection.text=="保护目标" && protection.confidence>=.95)
         return finish(Rejected{RejectReason::GoalTooltip});
-    const auto& layers=read(TextAnchor::TooltipLayers);
-    if(layers.confidence>=.95 && layers.text.find("层数")!=std::string::npos)
-        return finish(Rejected{RejectReason::CovenantTooltip});
+
+    const auto& activation=observations.covenant_activation;
+    if(!activation.text.empty()) {
+        append_text_evidence(evidence,"covenant_activation",activation);
+        static const std::regex fraction(R"([0-9]+ */ *[0-9]+)");
+        if(activation.confidence>=.75 &&
+           (activation.text.find("尚未激活")!=std::string::npos ||
+            activation.text.find("阶段")!=std::string::npos || std::regex_search(activation.text,fraction)))
+            return finish(Special{SpecialView::CovenantOverlay});
+    }
+    constexpr const char* heading_names[]{"role_skill_heading","role_skill_heading_alternate"};
+    for(std::size_t index=0;index<observations.role_skill_headings.size();++index) {
+        const auto& skill=observations.role_skill_headings[index];
+        if(skill.text.empty()) continue;
+        append_text_evidence(evidence,heading_names[index],skill);
+        const auto has_heading=[&](std::string_view open,std::string_view close) {
+            const auto end=skill.text.find(close,open.size());
+            return skill.text.starts_with(open) && end!=std::string::npos && end>open.size();
+        };
+        if(skill.confidence>=.75 &&
+           (has_heading("【","】") || has_heading("[","]")))
+            return finish(Special{SpecialView::RoleSkillOverlay});
+    }
 
     const auto& round=read(TextAnchor::RoundLabel);
     const auto& rest=read(TextAnchor::RestPhase);

@@ -4,12 +4,11 @@
 namespace stronghold {
 enum class ScreenCategory { Unknown, OutOfGame, OrdinaryInGame, SpecialInGame };
 enum class OutOfGameScreen { DifficultySelection, ProtocolEntry, MainMenu };
-enum class SpecialView { Information, Result };
-enum class SpecialMatch { Information, ScrolledInformation, Result };
+enum class SpecialView { Result, CovenantOverlay, RoleSkillOverlay };
 enum class OrdinaryReason { RestAnchors, CombatStructure };
 enum class RejectReason {
     UnsupportedDimensions, LoadingFeedback, ReconnectOverlay, ResultOverlay,
-    SelectedOperator, ResourceTooltip, GoalTooltip, CovenantTooltip,
+    SelectedOperator, GoalTooltip, InformationPage,
     CombatTransitionAnimation, InsufficientSupportedText
 };
 
@@ -17,8 +16,7 @@ struct OutOfGame { OutOfGameScreen screen; };
 struct OrdinaryRest { bool shop_expanded; };
 struct OrdinaryCombat {};
 struct Special {
-    SpecialMatch match;
-    SpecialView view() const;
+    SpecialView view;
 };
 struct Rejected { RejectReason reason; };
 using Classification = std::variant<OutOfGame, OrdinaryRest, OrdinaryCombat, Special, Rejected>;
@@ -56,7 +54,7 @@ const char* name(ScreenCategory category);
 const char* name(SpecialView view);
 const char* name(Stage stage);
 const char* reason_name(OutOfGameScreen screen);
-const char* reason_name(SpecialMatch match);
+const char* reason_name(SpecialView view);
 const char* reason_name(OrdinaryReason reason);
 const char* reason_name(RejectReason reason);
 const char* reason_name(FieldReason reason);

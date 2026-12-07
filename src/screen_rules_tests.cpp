@@ -90,9 +90,7 @@ void run_screen_rules_tests() {
             {TextAnchor::LoadingReconnect,"等待重新连接中",.99,RejectReason::ReconnectOverlay,"unsupported_reconnect_overlay"},
             {TextAnchor::ResultOverlay,"作战结束，返回大厅",.9,RejectReason::ResultOverlay,"unsupported_result_overlay"},
             {TextAnchor::SelectedAttackRange,"攻击范围",.95,RejectReason::SelectedOperator,"unsupported_selected_operator"},
-            {TextAnchor::TooltipResource,"天空盒",.95,RejectReason::ResourceTooltip,"unsupported_resource_tooltip"},
             {TextAnchor::TooltipProtection,"保护目标",.95,RejectReason::GoalTooltip,"unsupported_goal_tooltip"},
-            {TextAnchor::TooltipLayers,"层数 2",.95,RejectReason::CovenantTooltip,"unsupported_covenant_tooltip"}
         };
         for(const auto& expected : cases) {
             auto observations=blank_observations();
@@ -146,35 +144,47 @@ void run_screen_rules_tests() {
 
     {
         auto information=blank_observations();
-        set(information,TextAnchor::InformationCore,"核心盟约",.95);
-        set(information,TextAnchor::InformationAdditional,"附加盟约",.95);
-        set(information,TextAnchor::InformationLeader,"敌方领袖",.95);
-        const auto information_screen=classify(information);
-        const auto& information_special=classification<Special>(information_screen,"Information view was not classified");
-        check(information_special.match==SpecialMatch::Information,"Information subtype changed");
-        check_text(reason_name(information_special.match),"information_text_anchors","Information reason changed");
-        check(information_special.view()==SpecialView::Information,"Information view mapping changed");
-        check_text(name(information_special.view()),"information","Information view name changed");
+        set(information,TextAnchor::InformationLeader,"敌方领袖",.99);
+        set(information,TextAnchor::InformationTrainingFirst,"特训敌人·飞行",.98);
+        set(information,TextAnchor::InformationTrainingSecond,"特训敌人·频次",.97);
+        expect_rejected(information,RejectReason::InformationPage,"unsupported_information_page",
+            "Pinned information sidebar did not reject a scrolled page");
 
-        auto scrolled=blank_observations();
-        set(scrolled,TextAnchor::InformationLeader,"敌方领袖",.95);
-        set(scrolled,TextAnchor::InformationElement,"特训敌人·元素",.95);
-        set(scrolled,TextAnchor::InformationHidden,"特训敌人·隐匿",.95);
-        const auto scrolled_screen=classify(scrolled);
-        const auto& scrolled_special=classification<Special>(scrolled_screen,"Scrolled information was not classified");
-        check(scrolled_special.match==SpecialMatch::ScrolledInformation,"Scrolled information subtype changed");
-        check_text(reason_name(scrolled_special.match),"scrolled_information_text_anchors","Scrolled information reason changed");
-        check(scrolled_special.view()==SpecialView::Information,"Scrolled information view mapping changed");
+        auto rest=blank_observations();
+        set(rest,TextAnchor::RoundLabel,"回合",.98);
+        set(rest,TextAnchor::RestPhase,"休息一下",.98);
+        set(rest,TextAnchor::Ready,"准备就绪",.98);
+        set(rest,TextAnchor::ShopClose,"展开",.98);
+        classification<OrdinaryRest>(classify(rest),"Uncovered rest was not recognized");
+
+        const auto expect_special=[](const ScreenObservations& observations,SpecialView view,
+                                     const char* view_name,const char* reason) {
+            const auto screen=classify(observations);
+            const auto& special=classification<Special>(screen,"Popup was not classified");
+            check(special.view==view,"Popup subtype changed");
+            check_text(name(special.view),view_name,"Popup view name changed");
+            check_text(reason_name(special.view),reason,"Popup reason changed");
+        };
+        auto covenant=rest;
+        covenant.covenant_activation={"2/2",.96};
+        expect_special(covenant,SpecialView::CovenantOverlay,"covenant_overlay","covenant_panel_activation");
+        covenant.covenant_activation={"阶段I",.96};
+        expect_special(covenant,SpecialView::CovenantOverlay,"covenant_overlay","covenant_panel_activation");
+
+        auto role_skill=rest;
+        role_skill.role_skill_headings={TextObservation{"技能",.99},TextObservation{"【技能】说明",.96}};
+        expect_special(role_skill,SpecialView::RoleSkillOverlay,"role_skill_overlay","role_skill_panel_heading");
+        role_skill.role_skill_headings[1]={};
+        classification<OrdinaryRest>(classify(role_skill),"Unbracketed text obscured ordinary rest");
 
         auto result=blank_observations();
         set(result,TextAnchor::ResultOverlay,"作战结束",.8);
         set(result,TextAnchor::ResultSubtitle,"完美作战",.8);
         const auto result_screen=classify(result);
         const auto& result_special=classification<Special>(result_screen,"Result view was not classified");
-        check(result_special.match==SpecialMatch::Result,"Result subtype changed");
-        check_text(reason_name(result_special.match),"result_text_anchors","Result reason changed");
-        check(result_special.view()==SpecialView::Result,"Result view mapping changed");
-        check_text(name(result_special.view()),"result","Result view name changed");
+        check_text(reason_name(result_special.view),"result_text_anchors","Result reason changed");
+        check(result_special.view==SpecialView::Result,"Result view mapping changed");
+        check_text(name(result_special.view),"result","Result view name changed");
         std::cout << "recognition: screen rules special classifications passed\n";
     }
 
@@ -300,17 +310,13 @@ void run_screen_rules_tests() {
             text_evidence("entry_objectives",combat.text_at(TextAnchor::EntryObjectives)),
             text_evidence("main_terminal",combat.text_at(TextAnchor::MainTerminal)),
             text_evidence("main_team",combat.text_at(TextAnchor::MainTeam)),
-            text_evidence("information_core",combat.text_at(TextAnchor::InformationCore)),
-            text_evidence("information_additional",combat.text_at(TextAnchor::InformationAdditional)),
             text_evidence("information_leader",combat.text_at(TextAnchor::InformationLeader)),
-            text_evidence("information_element",combat.text_at(TextAnchor::InformationElement)),
-            text_evidence("information_hidden",combat.text_at(TextAnchor::InformationHidden)),
+            text_evidence("information_training_first",combat.text_at(TextAnchor::InformationTrainingFirst)),
+            text_evidence("information_training_second",combat.text_at(TextAnchor::InformationTrainingSecond)),
             text_evidence("result_overlay",combat.text_at(TextAnchor::ResultOverlay)),
             text_evidence("result_subtitle",combat.text_at(TextAnchor::ResultSubtitle)),
             text_evidence("selected_attack_range",combat.text_at(TextAnchor::SelectedAttackRange)),
-            text_evidence("tooltip_resource",combat.text_at(TextAnchor::TooltipResource)),
             text_evidence("tooltip_protection",combat.text_at(TextAnchor::TooltipProtection)),
-            text_evidence("tooltip_layers",combat.text_at(TextAnchor::TooltipLayers)),
             text_evidence("round_label",combat.text_at(TextAnchor::RoundLabel)),
             text_evidence("rest_phase",combat.text_at(TextAnchor::RestPhase)),
             text_evidence("ready",combat.text_at(TextAnchor::Ready)),
@@ -353,17 +359,13 @@ void run_screen_rules_tests() {
             text_evidence("entry_objectives",rest.text_at(TextAnchor::EntryObjectives)),
             text_evidence("main_terminal",rest.text_at(TextAnchor::MainTerminal)),
             text_evidence("main_team",rest.text_at(TextAnchor::MainTeam)),
-            text_evidence("information_core",rest.text_at(TextAnchor::InformationCore)),
-            text_evidence("information_additional",rest.text_at(TextAnchor::InformationAdditional)),
             text_evidence("information_leader",rest.text_at(TextAnchor::InformationLeader)),
-            text_evidence("information_element",rest.text_at(TextAnchor::InformationElement)),
-            text_evidence("information_hidden",rest.text_at(TextAnchor::InformationHidden)),
+            text_evidence("information_training_first",rest.text_at(TextAnchor::InformationTrainingFirst)),
+            text_evidence("information_training_second",rest.text_at(TextAnchor::InformationTrainingSecond)),
             text_evidence("result_overlay",rest.text_at(TextAnchor::ResultOverlay)),
             text_evidence("result_subtitle",rest.text_at(TextAnchor::ResultSubtitle)),
             text_evidence("selected_attack_range",rest.text_at(TextAnchor::SelectedAttackRange)),
-            text_evidence("tooltip_resource",rest.text_at(TextAnchor::TooltipResource)),
             text_evidence("tooltip_protection",rest.text_at(TextAnchor::TooltipProtection)),
-            text_evidence("tooltip_layers",rest.text_at(TextAnchor::TooltipLayers)),
             text_evidence("round_label",rest.text_at(TextAnchor::RoundLabel)),
             text_evidence("rest_phase",rest.text_at(TextAnchor::RestPhase)),
             text_evidence("ready",rest.text_at(TextAnchor::Ready)),

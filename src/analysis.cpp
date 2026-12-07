@@ -31,8 +31,8 @@ Analysis analyze_capture(LoadedCapture source, OcrModels& models) {
             result.reason=reason_name(screen.screen);
         } else if constexpr(std::is_same_v<Screen,Special>) {
             result.category=name(ScreenCategory::SpecialInGame);
-            result.reason=reason_name(screen.match);
-            result.special_view=name(screen.view());
+            result.reason=reason_name(screen.view);
+            result.special_view=name(screen.view);
         } else if constexpr(std::is_same_v<Screen,Rejected>) {
             result.category=name(ScreenCategory::Unknown);
             result.reason=reason_name(screen.reason);
