@@ -44,7 +44,7 @@ const char* name(ScreenCategory category) {
     return enum_name(category,names);
 }
 const char* name(SpecialView view) {
-    static constexpr const char* names[]{"result","covenant_overlay","role_skill_overlay"};
+    static constexpr const char* names[]{"covenant_overlay","role_skill_overlay"};
     return enum_name(view,names);
 }
 const char* name(Stage stage) {
@@ -58,9 +58,7 @@ const char* reason_name(OutOfGameScreen screen) {
     return enum_name(screen,names);
 }
 const char* reason_name(SpecialView view) {
-    static constexpr const char* names[]{
-        "result_text_anchors","covenant_panel_activation","role_skill_panel_heading"
-    };
+    static constexpr const char* names[]{"covenant_panel_activation","role_skill_panel_heading"};
     return enum_name(view,names);
 }
 const char* reason_name(OrdinaryReason reason) {
@@ -134,9 +132,6 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
 
     const auto& result_title=read(TextAnchor::ResultOverlay);
     const auto& result_subtitle=read(TextAnchor::ResultSubtitle);
-    if(result_title.confidence>=.8 && result_title.text=="作战结束" &&
-       result_subtitle.confidence>=.8 && result_subtitle.text.find("完美作战")!=std::string::npos)
-        return finish(Special{SpecialView::Result});
     if((result_title.confidence>=.8 && result_title.text.find("作战结束")!=std::string::npos) ||
        (result_subtitle.confidence>=.8 && result_subtitle.text.find("完美作战")!=std::string::npos))
         return finish(Rejected{RejectReason::ResultOverlay});

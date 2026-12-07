@@ -39,7 +39,7 @@ void validate(const StateRecord& r) {
     if(r.request_end<r.request_start) invalid("request_end");
     if(r.category!="unknown"&&r.category!="ordinary_in_game"&&r.category!="out_of_game"&&r.category!="special_in_game") invalid("category");
     if(r.category=="special_in_game") {
-        // Schema 2 records from older recognizers can contain historical information views.
+        // Schema 2 records from older recognizers can contain historical information and result views.
         if(r.special_view!="result" && r.special_view!="covenant_overlay" &&
            r.special_view!="role_skill_overlay" && r.special_view!="information") invalid("special_view");
     } else if(!r.special_view.empty()) invalid("special_view");

@@ -5,7 +5,7 @@
 - 完整信息页返回 `unknown`，原因为 `unsupported_information_page`。验证固定右栏的「敌方领袖」和两行「特训敌人」标签，覆盖左侧列表的各个滚动位置和使用同一右栏的赛前信息确认页。
 - 盟约详情浮层返回 `special_in_game/covenant_overlay`，原因为 `covenant_panel_activation`。先搜索深色标题栏和圆形图标，再验证相对图标位置的激活条。未显示层数的浮层也可以识别。
 - 角色技能浮层返回 `special_in_game/role_skill_overlay`，原因为 `role_skill_panel_heading`。验证角色头像左侧的深色面板和括号内的技能标题。
-- 作战结果仍返回 `special_in_game/result`。画面分类先检查覆盖层和拒识条件，再确认普通局内。三个特殊视角的普通字段均为 `unknown/screen_not_supported`。旧版 schema 2 存档中的 `information` 可作为历史结果读回。
+- 作战结果返回 `unknown/unsupported_result_overlay`。画面分类先检查覆盖层和拒识条件，再确认普通局内。两个特殊视角的普通字段均为 `unknown/screen_not_supported`。旧版 schema 2 存档中的 `information` 和 `result` 可作为历史结果读回。
 
 ## 分类解耦和开发记录（2026-11-16，历史）
 
@@ -94,13 +94,13 @@ TDD 公开入口：S015资金4先在默认 unknown 时 red，再由原生识别 
 
 ## Ticket06：有限特殊画面与状态隔离
 
-（信息页部分已被「2026-12-07：默认皮肤字段与画面类别契约」取代：信息页现返回 unknown。）本轮冻结映射将 development 信息页与结果覆盖层支持为 special_in_game；其他过渡、开局选择和未支持加载仍目标 unknown。不改写原始人工标注、manifest、分组或 expected_classifier_output=null。评估 runner 的派生政策 `ticket06-information-result-v2` 仅将 candidate_special_in_game 中信息页／战斗结果语义映射为 special_in_game；报告 schema3 包含特殊类别计数。真实类别的 unknown 仍计 rejected；frozen_contract_match 单独表达安全契约，不把拒识充当正确分类。
+（信息页与结果覆盖层部分已被「2026-12-07：默认皮肤字段与画面类别契约」取代：两者现分别返回 `unknown/unsupported_information_page` 和 `unknown/unsupported_result_overlay`。）本轮冻结映射曾将 development 信息页与结果覆盖层支持为 special_in_game；其他过渡、开局选择和未支持加载仍目标 unknown。不改写原始人工标注、manifest、分组或 expected_classifier_output=null。评估 runner 的历史派生政策 `ticket06-information-result-v2` 仅将 candidate_special_in_game 中信息页／战斗结果语义映射为 special_in_game；报告 schema3 包含特殊类别计数。真实类别的 unknown 仍计 rejected；frozen_contract_match 单独表达安全契约，不把拒识充当正确分类。
 
 信息页要求三个独立神经文本精确匹配，平均 CTC 字符概率各≥0.95：核心盟约（108,192,165,49）、附加盟约（108,507,165,48）、敌方领袖（1594,485,160,42）。开发 S016 实际为0.973579、0.999140、0.999504。不是根据地图缩略图判定，也不声称已提取盟约、Boss 或敌人数据。
 
-结果覆盖层要求现有两个区域同时提供证据：作战结束精确匹配、另一行包含完美作战，各≥0.8。S035 实际0.999253与0.997958。任一旧 veto 锚点存在而另一锚点不足时返回 unknown，禁止落入残留普通 HUD 的判定路径。
+本轮历史规则曾要求结果覆盖层的两个区域同时提供证据：作战结束精确匹配、另一行包含完美作战，各≥0.8。S035 实际0.999253与0.997958。任一旧 veto 锚点存在而另一锚点不足时返回 unknown，禁止落入残留普通 HUD 的判定路径。
 
-特殊页在普通字段提取前返回。资金保持 unknown/null，无历史值搬运；每份 Analysis 自带独立 LoadedCapture。`special_view` 在 CLI、StateRecord 和状态 JSON 中保留，非特殊类别须为空，特殊类别只接受 information/result。状态 schema2 显式要求该字段，旧 schema1 明确 state_version 拒绝，不静默补造字段。本轮与 ticket05 属同一未发布 schema2 扩展，最终字段以合并后的契约为准。
+特殊页在普通字段提取前返回。资金保持 unknown/null，无历史值搬运；每份 Analysis 自带独立 LoadedCapture。`special_view` 在 CLI、StateRecord 和状态 JSON 中保留，非特殊类别须为空；新特殊类别只接受 covenant_overlay/role_skill_overlay，状态 schema2 仅为旧记录兼容读取 information/result。状态 schema2 显式要求该字段，旧 schema1 明确 state_version 拒绝，不静默补造字段。本轮与 ticket05 属同一未发布 schema2 扩展，最终字段以合并后的契约为准。
 
 TDD 使用已批准公开 analyze/save/load seam：开发 S016 在分类实现前首先失败；加入三锚点后分类通过。随后同一真实开发信息页保存测试因 state_invalid category 首先失败，加入类别、子类型严格读写后通过。S034/S035 同一公开测试通过；特殊快照重读保持 historical、自身 frame_id 与 unknown 资金，并断言先前资金4的快照及旧 frame_id 不变。默认合成存档/状态异常测试亦通过。环境变量 STRONGHOLD_DEVELOPMENT_SPECIAL 显式选择开发存档，不扫描预留组。
 
@@ -132,3 +132,4 @@ TDD继续使用获准的analyze_capture_archive公开入口。入口、精准战
 - 识别目标改为默认界面皮肤。资金、剩余时间、回合的读取方式见 [录制器数据包输入](arkocr-input.md)「默认皮肤字段」，验证结果见同文「验证记录（2026-12-07）」。
 - 资金接受一至两位数字；旧的单数字安全框与 `unsupported_funds_extent` 已删除，改为在资金框内缘以内取字形，框外笔画返回 `funds_glyph_outside_interior`。
 - 画面类别按 [状态识别边界](state-recognition-boundaries.md)「游戏状态定义」的 2026-12-04 契约实现：完整信息页返回 `unknown/unsupported_information_page`；盟约详情浮层为 `special_in_game/covenant_overlay`，角色技能浮层为 `special_in_game/role_skill_overlay`；`unsupported_resource_tooltip`、`unsupported_covenant_tooltip` 与 `information` 特殊视角已删除。旧状态记录中的 `information` 视角仍可读回。
+- 作战结束结果浮层不再作为 `result` 特殊视角；其完整、标题或副标题证据均返回 `unknown/unsupported_result_overlay`，旧状态记录中的 `result` 仍可读回。

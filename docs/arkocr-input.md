@@ -34,7 +34,7 @@ stronghold-capture.exe inspect-archive --archive <数据包目录> --frame <n>
 
 `ReferenceView` 实现这一映射。缩放写成整数比 `numerator / denominator`（宽度适配时为 `W / 1920`，否则为 `H / 1080`），裁剪在 1/(2·denominator) 源像素的整数网格上计算，`crop(region)` 输出参考尺寸的 RGB 帧，每个像素取其在源图中覆盖区域的面积加权平均值。1920×1200 时缩放为 1、剩余空间为 0，逐行复制原像素，结果与改动前逐字节一致。
 
-`observation.cpp` 的每处 OCR 搜索区和像素检查都声明横向停靠（`Anchor`）和纵向停靠（`Dock`），阈值按参考像素计。识别器版本为 `maa-structure-core-special-v10`。
+`observation.cpp` 的每处 OCR 搜索区和像素检查都声明横向停靠（`Anchor`）和纵向停靠（`Dock`），阈值按参考像素计。识别器版本为 `maa-structure-core-special-v11`。
 
 ### 实测依据
 
@@ -85,7 +85,7 @@ stronghold-capture.exe inspect-archive --archive <数据包目录> --frame <n>
 - 盟约详情浮层通过动态定位标题栏、圆形图标和激活条识别。角色技能浮层通过右侧面板和括号技能行识别。两个浮层本阶段只输出画面类别，专用字段待实现。
 - 默认皮肤的两位数资金尚无实图：现有数据包资金最高为 8。两位数只在皮肤 mod 的完整对局中核对过，资金框与默认皮肤相同（见验证记录）。
 - 地形说明浮层（如「活性源石」）叠在战斗画面上时，画面仍被接受为普通战斗（a36df0dcdd64 第 50、51 帧）。
-- 默认皮肤的「作战结束」结果层被右上角箭头检查拒识为过渡动画，没有识别为 `special_in_game/result`。
+- 默认皮肤的「作战结束」结果层现返回 `unknown/unsupported_result_overlay`；标题或副标题任一达到阈值即拒识，不再作为特殊视角。
 - 回合只出现在分析 JSON 中，尚未写入状态记录；状态记录格式在后续步骤中重新设计。
 
 ## 验证记录（2026-12-06）

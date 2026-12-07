@@ -180,11 +180,16 @@ void run_screen_rules_tests() {
         auto result=blank_observations();
         set(result,TextAnchor::ResultOverlay,"作战结束",.8);
         set(result,TextAnchor::ResultSubtitle,"完美作战",.8);
-        const auto result_screen=classify(result);
-        const auto& result_special=classification<Special>(result_screen,"Result view was not classified");
-        check_text(reason_name(result_special.view),"result_text_anchors","Result reason changed");
-        check(result_special.view==SpecialView::Result,"Result view mapping changed");
-        check_text(name(result_special.view),"result","Result view name changed");
+        expect_rejected(result,RejectReason::ResultOverlay,"unsupported_result_overlay",
+            "Full result overlay was not rejected");
+        auto result_title=blank_observations();
+        set(result_title,TextAnchor::ResultOverlay,"作战结束",.8);
+        expect_rejected(result_title,RejectReason::ResultOverlay,"unsupported_result_overlay",
+            "Result title was not rejected");
+        auto result_subtitle=blank_observations();
+        set(result_subtitle,TextAnchor::ResultSubtitle,"完美作战",.8);
+        expect_rejected(result_subtitle,RejectReason::ResultOverlay,"unsupported_result_overlay",
+            "Result subtitle was not rejected");
         std::cout << "recognition: screen rules special classifications passed\n";
     }
 

@@ -58,8 +58,8 @@
 | --- | --- | --- |
 | `out_of_game` | 不在任何一局中：卫戍协议入口、主菜单、难度选择 | 三组固定文字锚点 |
 | `ordinary_in_game` | 局内且画面未被遮挡的常规视角。第 4 层只在这个类别上读取阶段和字段 | 休整：回合、休息一下、准备就绪和商店控件文字。战斗：回合、ESC、查看文字，加上四项像素结构证据 |
-| `special_in_game` | 局内，当前界面遮挡或替换了常规视角，已确认是哪一种特殊视角，并且这个视角含有决策需要、其他画面得不到的信息。不读取普通字段 | `result`（作战结束结果层）、`covenant_overlay`（盟约详情浮层）、`role_skill_overlay`（角色技能浮层） |
-| `unknown` | 证据不足、画面不受支持，或画面不需要分析。附带一个原因 | 分辨率不符、加载与重连、过渡动画、完整信息页、选中干员、保护目标说明、未支持的结果层、证据不足 |
+| `special_in_game` | 局内，当前界面遮挡或替换了常规视角，已确认是哪一种特殊视角，并且这个视角含有决策需要、其他画面得不到的信息。不读取普通字段 | `covenant_overlay`（盟约详情浮层）、`role_skill_overlay`（角色技能浮层） |
+| `unknown` | 证据不足、画面不受支持，或画面不需要分析。附带一个原因 | 分辨率不符、加载与重连、过渡动画、作战结束结果层、完整信息页、选中干员、保护目标说明、证据不足 |
 
 不设 `loading` 类别。加载、等待和重连画面一律返回 `unknown` 并拒识（2026-12-04 用户决定）。评估时拒识计为契约匹配，不计为识别正确。
 
@@ -68,6 +68,7 @@
 以下边界需要明确：
 
 - 作战开始和结束的过渡帧返回 `unknown/unsupported_combat_transition_animation`。普通战斗判定前检查顶部闪光、「开始作战」文字，以及默认皮肤右上角倒计时区的绿色 `>>>`。箭头判定要求三道箭头各有至少 40 个像素通过颜色与间隙对比检查，并且倒计时数字未达到可见阈值。规则在敌人进度证据之后记录 `transition_chevron_pixels`，取三道箭头命中数的最小值。休整先于这组过渡规则判定。
+- 作战结束结果浮层返回 `unknown/unsupported_result_overlay`（2026-12-07 用户决定）。它是短暂过渡，「完美作战」只表示没有敌人漏过，而目标生命变化已提供同一决策信息，因此不属于特殊视角。
 - 盟约详情浮层返回 `special_in_game/covenant_overlay`，原因为 `covenant_panel_activation`。观测层在缩放后的画面中定位深色横栏和左上角的圆形盟约图标，再读取同一标题区的激活条。标题区可通过激活进度、激活提示或阶段字样确认。休整样本 I120 和战斗样本 S220 均适用。盟约层数是此视角的独立字段，定义见下文「盟约层数」，当前实现只分类。
 - 哪些干员激活了某个盟约，由本地的部署记录维护，不从这个浮层读取。这属于跨帧状态缓存，不属于单帧识别。
 - 完整信息页在顶部、中段和底部返回 `unknown/unsupported_information_page`，包括 I090 和 I105。固定的右侧栏同时显示「敌方领袖」和两行「特训敌人」标签，左侧滚动不改变这些锚点。有同样右栏的赛前信息确认页也按这条规则拒识。
@@ -146,7 +147,7 @@
 1. `src/recognition.cpp` 和 `include/stronghold/recognition.hpp` 只负责存档读取，文件名仍指向更广的识别职责。
 2. `Analysis`、`StageObservation` 和 `NumericObservation` 的类别、阶段值、字段状态等仍含字符串，类型允许拼错的类别、带 `special_view` 的 `ordinary_in_game` 或没有值的 `recognized`。2026-12-06 用户决定，`StateRecord` JSON 和 `Analysis` 输出格式可随设计调整。制定这些格式时，对局模型所需的信息尚未明确。后续设计需要时，可以直接优化或重构格式来消除这些非法状态，无需为旧格式增加适配层。
 3. 剩余时间和资金共用 `Field<int>`。原草图区分 `Seconds` 和 `Funds`，以防止两者混用。
-4. `SpecialView` 包含 `Result`、`CovenantOverlay` 和 `RoleSkillOverlay`。`covenant_layers` 留待后续实现。
+4. `SpecialView` 包含 `CovenantOverlay` 和 `RoleSkillOverlay`。`covenant_layers` 留待后续实现。
 5. `src/observation.cpp` 的文字区域表按 `TextAnchor` 枚举顺序索引，`static_assert` 只检查数量。证据顺序测试和输出回归门禁可检出顺序错配。
 
 ## 目标接口草图

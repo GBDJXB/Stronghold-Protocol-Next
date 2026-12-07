@@ -29,4 +29,4 @@ C++ public seam：`save_state_record(Analysis, output)` 返回文件路径；`lo
 
 时间与额外空间复杂度均为 O(record bytes)，上限由固定文件限制约束；不复制 PNG 或 RGB。发布使用同目录临时文件和 Windows 无覆盖移动，不承诺断电情况下的完整目录事务或外部文件不可篡改。
 
-当前 schema 2 要求 special_view、stage、remaining_time 与 remaining_time_unit=seconds 完整存在，拒绝 schema 1，避免旧的不完整快照被当作包含核心字段。stage 支持 rest/combat/waiting；剩余秒数范围 0–999。已识别字段必须处于普通局内类别；特殊 information/result、局外和未知类别的核心字段仅允许 unknown/null。schema 1 返回 state_version，不提供隐式迁移。各字段共同关联包含记录的 source.frame_id、原始 metadata 与观测请求时间；每个字段独立保留模型来源和有效性。
+当前 schema 2 要求 special_view、stage、remaining_time 与 remaining_time_unit=seconds 完整存在，拒绝 schema 1，避免旧的不完整快照被当作包含核心字段。stage 支持 rest/combat/waiting；剩余秒数范围 0–999。已识别字段必须处于普通局内类别；新的特殊 covenant_overlay/role_skill_overlay、局外和未知类别的核心字段仅允许 unknown/null；旧记录中的 information/result 继续兼容读取。schema 1 返回 state_version，不提供隐式迁移。各字段共同关联包含记录的 source.frame_id、原始 metadata 与观测请求时间；每个字段独立保留模型来源和有效性。
