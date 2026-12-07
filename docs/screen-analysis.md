@@ -19,7 +19,7 @@
 
 `analyze-archive --archive <兼容存档目录> --maa-root <可信本地 MAA 安装目录>`。
 
-C++ 入口 `analyze_capture_archive` 返回 Analysis，保留完整 LoadedCapture（frame_id、原目录、RGB、原始 metadata、请求 UTC 与来源 QPC）。输出一律 historical。分类和字段均为历史观察，不产生当前确认值，不发送游戏输入。
+C++ 入口 `analyze_capture_archive` 接收存档目录和 `OcrModels&`，返回 Analysis，保留完整 LoadedCapture（frame_id、原目录、RGB、原始 metadata、请求 UTC 与来源 QPC）。输出一律 historical。分类和字段均为历史观察，不产生当前确认值，不发送游戏输入。
 
 本地神经文本识别读取输入 RGB 的指定文本行，使用外部 MAA 通用 PaddleOCR rec ONNX；模型不包含本项目样本 ID，也不读取标注清单。分类只使用网络输出和固定文本锚点。没有从 manifest 查询预测结果的路径。样本清单仅供独立 runner 对照。
 

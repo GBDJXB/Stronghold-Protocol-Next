@@ -1,23 +1,23 @@
 # 状态识别：模块边界与游戏状态定义
 
-本文为 state-recognition 定义模块职责、OCR 与游戏状态解析的分界，以及每种游戏状态的含义。本文不修改识别代码，也不改变 #1–#4 的验收条件。现状描述以 `handoff/state-recognition-v7` 分支上的 v7 分类解耦实现（`maa-structure-core-special-v7`）为准。本文提交时，这部分实现仍是该分支工作区中未提交的改动。
+本文为 state-recognition 定义模块职责、OCR 与游戏状态解析的分界，以及每种游戏状态的含义。本文不修改识别代码，也不改变 #1–#4 的验收条件。现状描述以提交 `240ec3e` 的实现为准。
 
 ## 结论
 
-- 识别链路分五层：存档读取、视觉观测、画面分类、字段解析、状态记录。前四层逐层只读上一层的输出。跨帧的当前状态推断不在本链路内。
+- 识别链路分五层：存档读取、视觉观测、画面分类、字段解析、状态记录。分类读取观测，字段解析读取普通局内布局和同一批观测。跨帧的当前状态推断不在本链路内。
 - OCR 属于视觉观测层。它只回答「这个矩形里写的是什么字，模型的置信度是多少」，不知道画面类别，也不判断数值是否可信。
 - 游戏状态解析由画面分类和字段解析两层完成。两层只读取观测结果，不读取像素，也不调用模型。
-- 现有代码把四层写在同一个函数 `analyze_capture_archive` 里，约 170 行 if 链。类别、阶段和状态都用字符串表达，可以组合出规格不允许的状态。
+- 第 2–4 层已拆为 `observe`、`classify` 和 `parse_fields`。类别、阶段、字段状态和原因在规则层由枚举或 `variant` 表达，在 `src/analysis.cpp` 填充输出 `Analysis` 时转为字符串。
 - 下文定义三个互相独立的维度：画面类别、局内阶段、字段有效性。阶段和字段只在普通局内画面上有意义。
 
 ## 层次与职责
 
 | 层 | 输入 | 输出 | 不负责 | 现有位置 |
 | --- | --- | --- | --- | --- |
-| 1. 存档读取 | 兼容存档目录 | `LoadedCapture`：RGB 帧、frame_id、原始 metadata | 判断画面内容 | `src/recognition.cpp` 的 `load_capture_archive` |
-| 2. 视觉观测 | 帧、固定区域 | 文字读数（文字和置信度）、像素结构计数、几何校正后的子图 | 游戏语义、阈值取舍 | `src/neural_text.cpp`，以及 `src/analysis.cpp` 中的 `visible_combat_structure`、`transition_flare`、`timer_face`、资金图标和字形范围计数 |
-| 3. 画面分类 | 观测集合 | 画面类别、特殊视角、原因、证据 | 读取字段值 | `analyze_capture_archive` 的 if 链 |
-| 4. 字段解析 | 画面类别、观测集合 | 阶段、剩余时间、资金，各带有效性、原因和来源 | 改变画面类别 | 同一函数中的各个 rest 和 combat 分支 |
+| 1. 存档读取 | 兼容存档目录或 arkocr 包目录与帧索引 | `LoadedCapture`：RGB 帧、frame_id、原始 metadata | 判断画面内容 | `src/recognition.cpp` 的 `load_capture_archive` 和 `load_arkocr_frame` |
+| 2. 视觉观测 | 帧、固定区域 | 文字读数（文字和置信度）、像素结构计数 | 游戏语义、阈值取舍 | `src/observation.cpp` 的 `observe`、`count_combat_structure`、`count_transition_flare`、`count_funds_layout` 和 `timer_face`，OCR 由 `src/neural_text.cpp` 提供 |
+| 3. 画面分类 | 观测集合 | 画面类别、特殊视角、原因、证据 | 读取字段值 | `src/screen_rules.cpp` 的 `classify` |
+| 4. 字段解析 | 普通局内布局、观测集合 | 阶段、剩余时间、资金，各带有效性、原因和来源 | 改变画面类别 | `src/screen_rules.cpp` 的 `parse_fields` |
 | 5. 状态记录 | 分析结果 | 不可变的历史 `StateRecord` | 判断记录是否代表当前状态 | `src/state.cpp` |
 
 跨帧融合不在这五层之内。它把多帧的历史记录合成策略使用的当前状态，例如按时间淘汰旧值。这属于后续的缓存更新设计，本链路只产出单帧的历史观测。
@@ -40,7 +40,7 @@
 | 知道布局吗 | 不知道。坐标由调用方给出 | 知道哪些区域对应哪些控件和字段 |
 | 置信度 | 模型输出，未经校准，不是正确率 | 不产生概率，只做接受或拒识 |
 
-置信度阈值（0.8、0.9、0.95）是第 3、4 层的取舍规则，不属于 OCR。现有代码里阈值和读取写在同一行，第 2 层因此看起来像在做判断。
+置信度阈值（0.8、0.9、0.95）是第 3、4 层的取舍规则。置信度和结构计数的接受阈值在 `src/screen_rules.cpp`，OCR 读数和像素计数由 `src/observation.cpp` 采集。
 
 几何校正和像素计数也属于第 2 层，例如 `timer_face` 把电视面板校正成 100×54 的子图，资金图标统计黄色像素。它们和 OCR 一样只描述画面，「黄色像素数不少于 200 才接受资金」这条规则属于第 4 层。
 
@@ -77,7 +77,7 @@
 
 样本 ID 来自 `.scratch/state-recognition/samples/` 下两批素材的 manifest。S 开头的属于 `state-recognition-20261115-095728` 开发组，I 开头的属于 `ticket02-isolated-20261116-103352` 独立验证组。
 
-- `unknown` 的原因是第 3 层的输出，不是额外的类别。现有原因字符串分散在代码里，建议统一成枚举。
+- `unknown` 的原因是第 3 层的输出，不是额外的类别。规则层用 `RejectReason` 表达原因，由 `src/screen_rules.cpp` 的名称表映射为输出字符串。
 
 ### 维度二：局内阶段
 
@@ -140,55 +140,23 @@
 
 ## 现有代码与目标边界的差距
 
-以下是本文发现的结构问题，不在这次修复范围内。
+第 2–4 层已从单个分析函数拆出。`src/screen_rules_tests.cpp` 直接构造观测测试分类与字段解析，无需加载模型或读取图像。`NeuralTextRecognizer` 已移至 `include/stronghold/neural_text.hpp`，每个 `OcrModels` 实例按需加载并复用每种模型的识别器。
 
-1. 四层写在同一个函数里。约 30 个固定区域坐标以字面量写在调用处，分类分支和字段分支共用局部变量。例如 `rest` 文字既是分类锚点，又是阶段证据。
-2. 类型允许非法状态。`category`、`status`、`stage.value` 都是 `std::string`。可以写出带 `special_view` 的 `ordinary_in_game`、没有值的 `recognized`，或者拼错的类别名，编译器都不会拒绝。
-3. 第 3、4 层无法脱离模型测试。现有测试都要经过 `analyze_capture_archive`，因而依赖 MAA 安装和真实或合成的 PNG。分类规则的单元测试必须先跑 OCR。
-4. 文件名与职责不符。`recognition.cpp` 和 `recognition.hpp` 只做存档读取。OCR 类 `NeuralTextRecognizer` 声明在 `analysis.hpp` 里。
-5. `NeuralTextRecognizer` 在每次分析时构造，最多两次（通用模型和字符模型），每次都加载 ONNX 会话。离线批量评估可以接受，实时链路会有问题，届时需要测量。
+1. `src/recognition.cpp` 和 `include/stronghold/recognition.hpp` 只负责存档读取，文件名仍指向更广的识别职责。
+2. `Analysis`、`StageObservation` 和 `NumericObservation` 的类别、阶段值、字段状态等仍含字符串，类型允许拼错的类别、带 `special_view` 的 `ordinary_in_game` 或没有值的 `recognized`。2026-12-06 用户决定，`StateRecord` JSON 和 `Analysis` 输出格式可随设计调整。制定这些格式时，对局模型所需的信息尚未明确。后续设计需要时，可以直接优化或重构格式来消除这些非法状态，无需为旧格式增加适配层。
+3. 剩余时间和资金共用 `Field<int>`。原草图区分 `Seconds` 和 `Funds`，以防止两者混用。
+4. `SpecialView` 只有 `Information` 和 `Result`。`covenant_overlay`、`role_skill_overlay` 和 `covenant_layers` 尚未实现。
+5. `src/observation.cpp` 的文字区域表按 `TextAnchor` 枚举顺序索引，`static_assert` 只检查数量。证据顺序测试和输出回归门禁可检出顺序错配。
 
 ## 目标接口草图
 
-以下只是类型草图，未实现，名称可以再调整。
+草图的分层接口已实现。实际接口与原草图有以下差异：
 
-```cpp
-// 第 2 层：只描述画面
-struct TextReading { std::string text; double confidence; };      // 模型输出，未校准
-enum class Anchor { RoundLabel, RestPhase, Ready, Escape, View, EnemyProgress, /* ... */ };
-struct ScreenObservations {
-    std::map<Anchor, TextReading> text;
-    CombatStructureCounts combat_structure;   // return_red, counter_white, view_ring, visible_regions
-    bool transition_flare;
-    FundsLayoutCounts funds_layout;           // yellow_icon_pixels, outside_glyph
-    std::optional<TextReading> funds_digits, tv_timer;
-};
-ScreenObservations observe(const Frame&, OcrModels&);              // 唯一接触像素和模型的入口
+- `observe` 接收 `ReferenceView` 和 `OcrModels&`。通用文字读数 `TextObservation` 存入按 `TextAnchor` 索引的定长数组，资金和计时读数直接存为 `TextObservation`。`TransitionFlareCounts` 记录过渡闪光计数，`ModelIdentity` 记录模型和字典的 SHA-256。
+- `classify` 返回包含 `Classification` 和证据的 `ClassifiedScreen`。`OutOfGame` 持有 `OutOfGameScreen` 枚举，普通布局分为含 `shop_expanded` 的 `OrdinaryRest` 和 `OrdinaryCombat`。`Special` 持有 `SpecialMatch`，通过 `view()` 得到 `SpecialView`。
+- `parse_fields` 对 `OrdinaryRest` 和 `OrdinaryCombat` 分别重载，返回含字段和证据的 `ParsedFields`。`Field<T>` 持有结果 `variant`、原因、文字读数和模型标识。剩余时间与资金仍为 `Field<int>`。两个浮层视角和 `covenant_layers` 尚未实现。
 
-// 第 3 层：纯函数
-enum class ScreenCategory { Unknown, OutOfGame, OrdinaryInGame, SpecialInGame };
-enum class SpecialView { Result, CovenantOverlay, RoleSkillOverlay };
-enum class RejectReason { UnsupportedDimensions, TransitionAnimation, ReconnectOverlay, /* ... */ };
-using Classification = std::variant<
-    struct OutOfGame   { std::string anchor_set; },
-    struct Ordinary    { OrdinaryLayout layout; },     // Rest 或 Combat 布局
-    struct Special     { SpecialView view; },
-    struct Rejected    { RejectReason reason; }>;
-Classification classify(const ScreenObservations&);
-
-// 第 4 层：纯函数，只在 Ordinary 上调用
-template <class T> using Field = std::variant<Recognized<T>, Unknown>;   // Recognized 必有值
-struct CovenantLayers { Field<Layers> permanent; Field<Layers> temporary; };   // Layers：自然数
-struct CoreFields {
-    Field<Stage> stage; Field<Seconds> remaining_time; Field<Funds> funds;
-    std::map<CovenantId, CovenantLayers> covenant_layers;   // 来自顶部 HUD
-};
-CoreFields parse_fields(const Ordinary&, const ScreenObservations&);
-```
-
-用 `variant` 表达类别后，`special_view` 只能出现在 `Special` 上，非普通画面不可能带有字段值。`Seconds` 和 `Funds` 是不同的类型，资金不能误传给计时字段。
-
-`observe` 应一次性读取全部锚点。现有最长路径（战斗分支）已经读取 29 个通用文字区域，加一次计时读取，比全部锚点只少几个（据代码计数推断，未计时）。一次读全的额外 OCR 开销很小，换来的是第 3、4 层成为不依赖读取顺序的纯函数。实现前应先测量单帧耗时，确认这个判断。
+2026-12-06 对 163 个 arkocr 帧串行执行 `analyze-archive --frame`，每帧启动一个进程，两轮交错运行。旧实现平均 503 ms，拟合耗时约为 `212 ms + 11.3 ms × OCR 读取次数`。分层后平均 637 ms，每帧读取全部 29 个通用文字区域和 2 个字符模型区域，因此每个单帧进程都会加载字符模型。常驻进程复用同一 `OcrModels` 时，每种模型只加载一次。据读取次数推断，稳态下每个典型帧多 2–3 次读取，稳态耗时尚未实测。
 
 ## 与 issue 的对应
 
@@ -201,14 +169,14 @@ CoreFields parse_fields(const Ordinary&, const ScreenObservations&);
 
 ## 建议的迁移顺序
 
-每一步都不改变行为，可以单独验证：用 `scripts/recognition-regression.ps1 -Compare` 对比基准，924 个存档的输出必须全部逐字节一致。基准在仓库外，于 v7 提交 `ebee909` 上记录，覆盖三个数据集的全部存档，包括未标注帧和留出验证组。纳入留出组没有泄漏，因为比较只看输出是否变化，不涉及标签。修 #2、#3、#4 时输出会有预期内的变化，届时应改用 `evaluate-recognition.ps1` 评估，并且不能根据留出组的逐图差异调参。
+本次重构以 `main` 的 `7eaf416`（v8）为基线。924 个 WGC 存档的基线输出记录于仓库外。另对 12 个 arkocr 包的全部 936 帧保存了本地基线，与任务笔记一起置于 `.scratch/`，未纳入版本控制。各步回归输出均与基线逐字节一致，包括证据顺序。`scripts/recognition-regression.ps1 -Compare` 只比较输出，不使用留出组标签。修 #2、#3、#4 时输出会有预期内的变化，届时应改用 `evaluate-recognition.ps1` 评估，并且不能根据留出组的逐图差异调参。
 
-1. 把文件名与职责对齐：存档读取和 OCR 各自放进独立的头文件和源文件。
-2. 抽出 `observe`，产出 `ScreenObservations`，原函数改为基于它做判断。
-3. 抽出 `classify` 和 `parse_fields`，引入枚举和 `variant` 类型。JSON 输出保持现有字符串，避免改动状态记录格式。
-4. 为 `classify` 和 `parse_fields` 补上直接构造观测的单元测试，覆盖每个类别、每个拒识原因和每个字段的 unknown 路径。
+1. 部分完成（`b0edd90`）。OCR 声明已移入 `neural_text.hpp`，实现在 `neural_text.cpp`。存档读取的 `recognition.hpp` 和 `recognition.cpp` 尚未重命名。
+2. 已完成（`e546f61`）。`observe` 产出 `ScreenObservations`，供后续规则读取。
+3. 已完成（`e546f61`）。`classify` 和 `parse_fields` 用枚举和 `variant` 表达结果，`src/analysis.cpp` 转为原有输出格式。
+4. 已完成（`240ec3e`）。`src/screen_rules_tests.cpp` 直接构造观测，测试分类、字段解析和证据顺序。
 
-在这之后再修 #2、#3、#4，修复都会落在单一层内。
+接下来按上表所列的层处理 #2、#3、#4。
 
 ## 待确认事项
 

@@ -34,7 +34,7 @@ stronghold-capture.exe inspect-archive --archive <数据包目录> --frame <n>
 
 `ReferenceView` 实现这一映射。缩放写成整数比 `numerator / denominator`（宽度适配时为 `W / 1920`，否则为 `H / 1080`），裁剪在 1/(2·denominator) 源像素的整数网格上计算，`crop(region)` 输出参考尺寸的 RGB 帧，每个像素取其在源图中覆盖区域的面积加权平均值。1920×1200 时缩放为 1、剩余空间为 0，逐行复制原像素，结果与改动前逐字节一致。
 
-`analysis.cpp` 的每处 OCR 裁剪和像素检查都声明横向停靠（`Anchor`）和纵向停靠（`Dock`），阈值仍按参考像素计。识别器版本为 `maa-structure-core-special-v8`。
+`observation.cpp` 的每处 OCR 裁剪和像素检查都声明横向停靠（`Anchor`）和纵向停靠（`Dock`），阈值仍按参考像素计。识别器版本为 `maa-structure-core-special-v8`。
 
 ### 实测依据
 
