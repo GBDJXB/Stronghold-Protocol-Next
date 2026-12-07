@@ -49,6 +49,7 @@ struct ScreenObservations {
     std::array<TextObservation, static_cast<std::size_t>(TextAnchor::Count)> text;
     CombatStructureCounts combat_structure;
     TransitionFlareCounts transition_flare;
+    int transition_chevron_pixels = 0;
     FundsLayoutCounts funds_layout;
     int countdown_green_pixels = 0;
     TextObservation covenant_activation;

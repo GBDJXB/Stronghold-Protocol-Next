@@ -185,7 +185,9 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& phase_animation=read(TextAnchor::CombatPhaseAnimation);
     read(TextAnchor::EnemyProgress);
     const auto& flare=observations.transition_flare;
-    if(flare.bloom>=50 || flare.max_bright_row>=40 ||
+    evidence.push_back("transition_chevron_pixels="+std::to_string(observations.transition_chevron_pixels));
+    const bool chevrons=observations.transition_chevron_pixels>=40 && !observations.countdown_present();
+    if(flare.bloom>=50 || flare.max_bright_row>=40 || chevrons ||
        (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos))
         return finish(Rejected{RejectReason::CombatTransitionAnimation});
     if(round.text=="回合" && round.confidence>=.95 &&

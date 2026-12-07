@@ -270,13 +270,25 @@ void run_screen_rules_tests() {
         set(combat,TextAnchor::CombatEscapeControl,"ESC",.95);
         set(combat,TextAnchor::CombatViewControl,"查看",.95);
         combat.combat_structure={3000,250,48,6};
+        combat.transition_chevron_pixels=39;
         const auto combat_result=classify(combat);
+        classification<OrdinaryCombat>(combat_result,"Subthreshold chevrons rejected ordinary combat");
         const std::string structure_line=
             "combat_structure_return_red=3000;counter_white=250;view_ring=48;visible_playfield_regions=6";
         bool structure_found=false;
         for(const auto& line : combat_result.evidence)
             if(line==structure_line) structure_found=true;
         check(structure_found,"Combat structure evidence missing after control pass");
+
+        auto chevrons=combat;
+        chevrons.transition_chevron_pixels=40;
+        chevrons.countdown_green_pixels=249;
+        const auto transition=expect_rejected(chevrons,RejectReason::CombatTransitionAnimation,
+            "unsupported_combat_transition_animation","Chevrons at threshold passed as ordinary combat");
+        check_equal(transition.evidence.back(),"transition_chevron_pixels=40",
+            "Chevron evidence missing from transition rejection");
+        chevrons.countdown_green_pixels=250;
+        classification<OrdinaryCombat>(classify(chevrons),"Chevrons overrode visible countdown digits");
 
         auto missing_control=combat;
         set(missing_control,TextAnchor::CombatViewControl,"",0);
@@ -326,6 +338,7 @@ void run_screen_rules_tests() {
             text_evidence("combat_view_control",combat.text_at(TextAnchor::CombatViewControl)),
             text_evidence("combat_phase_animation",combat.text_at(TextAnchor::CombatPhaseAnimation)),
             text_evidence("enemy_progress",combat.text_at(TextAnchor::EnemyProgress)),
+            "transition_chevron_pixels=0",
             "combat_structure_return_red=3000;counter_white=250;view_ring=48;visible_playfield_regions=6",
             text_evidence("round",combat.round_digits),
             text_evidence("waiting_phase",combat.text_at(TextAnchor::WaitingPhase)),
@@ -343,6 +356,7 @@ void run_screen_rules_tests() {
         set(rest,TextAnchor::Ready,"准备就绪",.95);
         set(rest,TextAnchor::Refresh,"刷新",.95);
         set(rest,TextAnchor::ShopClose,"收起",.95);
+        rest.transition_chevron_pixels=40;
         rest.funds_digits={"7",.99};
         rest.funds_layout={200,false,1};
         const auto rest_screen=classify(rest);

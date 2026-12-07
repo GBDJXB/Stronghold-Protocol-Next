@@ -129,6 +129,32 @@ int count_countdown_green(const Frame& digits) {
     }
     return count;
 }
+
+int count_transition_chevron_pixels(const ReferenceView& view) {
+    constexpr Region region{Anchor::Right,Dock::Top,1775,40,78,39};
+    const auto crop=view.crop(region);
+    constexpr int first_center=1777, tip_y=59, rise=25, run=13;
+    constexpr int pitch=24, half_band=2;
+    std::array<int,3> counts{};
+    for(int y=0;y<crop.height;++y) {
+        // Follow the two slanted arms to the tip, sampling a five-pixel band.
+        const int distance=std::abs(region.y+y-tip_y);
+        const int shift=((rise-distance)*run+rise/2)/rise;
+        for(std::size_t arrow=0;arrow<counts.size();++arrow) {
+            const int center=first_center-region.x+static_cast<int>(arrow)*pitch+shift;
+            for(int x=center-half_band;x<=center+half_band;++x) {
+                const auto at=(static_cast<std::size_t>(y)*crop.width+x)*3;
+                const auto gap=at+3*(pitch/2);
+                const int r=crop.rgb[at],g=crop.rgb[at+1],b=crop.rgb[at+2];
+                const int gap_green=crop.rgb[gap+1]-crop.rgb[gap];
+                if(g>=30 && g<205 && g-r>=10 && b-r>=7 && g-b>=4 && g-r>=gap_green+8)
+                    ++counts[arrow];
+            }
+        }
+    }
+    // Require the contrast to repeat across all three arms.
+    return *std::min_element(counts.begin(),counts.end());
+}
 // Fixed 1920x1200 TV face geometry: TL, BL, BR, TR. Bilinear quad
 // rectification is deterministic pixel preprocessing, never digit inference.
 Frame timer_face(const ReferenceView& view) {
@@ -322,6 +348,7 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     result.role_skill_headings=read_role_skill_headings(view,general);
     result.combat_structure=count_combat_structure(view);
     result.transition_flare=count_transition_flare(view);
+    result.transition_chevron_pixels=count_transition_chevron_pixels(view);
 
     auto& characters=models.characters();
     result.character_model={characters.model_sha256,characters.dictionary_sha256};
