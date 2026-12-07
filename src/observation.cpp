@@ -119,6 +119,15 @@ TransitionFlareCounts count_transition_flare(const ReferenceView& view) {
     }
     return {bloom,max_bright_row};
 }
+int count_countdown_green(const Frame& digits) {
+    int count=0;
+    for(std::size_t offset=0;offset<digits.rgb.size();offset+=3) {
+        const int r=digits.rgb[offset],g=digits.rgb[offset+1],b=digits.rgb[offset+2];
+        // The digits' saturated core is near RGB (0,255,197). Transition chevrons are dimmer.
+        if(r<=45 && g>=205 && b>=150 && b<=216 && g-b>=30) ++count;
+    }
+    return count;
+}
 // Fixed 1920x1200 TV face geometry: TL, BL, BR, TR. Bilinear quad
 // rectification is deterministic pixel preprocessing, never digit inference.
 Frame timer_face(const ReferenceView& view) {
@@ -241,6 +250,11 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     if(result.funds_layout.glyph_runs>0) result.funds_digits=characters.read(amount,0,0,amount.width,amount.height);
     const auto face=timer_face(view);
     result.tv_timer=characters.read(face,0,0,face.width,face.height);
+    // The digit crop ends above the COUNTDOWN caption and left of the gauge.
+    const auto countdown=view.crop({Anchor::Right,Dock::Top,1694,33,98,79});
+    result.countdown_green_pixels=count_countdown_green(countdown);
+    if(result.countdown_present())
+        result.countdown_digits=characters.read(countdown,0,0,countdown.width,countdown.height);
     // Cover both the gray pill and cyan folder, clear of the round label to their left.
     result.round_digits=read_crop(characters,view,{Anchor::Center,Dock::Top,716,27,61,39});
     return result;

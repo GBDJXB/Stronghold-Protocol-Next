@@ -83,7 +83,7 @@ const char* reason_name(FieldReason reason) {
         "shop_collapsed","unreadable_funds","funds_icon_not_supported","funds_glyph_outside_interior",
         "stable_rest_funds_text","unreadable_enemy_progress","unfinished_enemy_progress_anchors",
         "completed_enemy_progress_without_phase_anchor","finished_waiting_text","unreadable_tv_timer",
-        "rectified_tv_seconds_text","round_box_digits","unreadable_round"
+        "rectified_tv_seconds_text","round_box_digits","unreadable_round","countdown_digits","unreadable_countdown"
     };
     return enum_name(reason,names);
 }
@@ -227,6 +227,17 @@ ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations)
         fields.stage={Recognized<Stage>{Stage::Waiting},FieldReason::FinishedWaitingText,waiting,observations.general_model};
 
     const auto& timer=append_text_evidence(fields.evidence,"tv_timer_quad",observations.tv_timer);
+    fields.evidence.push_back("countdown_green_pixels="+std::to_string(observations.countdown_green_pixels));
+    const auto& countdown=append_text_evidence(fields.evidence,"countdown_digits",observations.countdown_digits);
+    if(observations.countdown_present()) {
+        static const std::regex one_or_two_digits("[0-9]{1,2}");
+        fields.remaining_time={Unknown{},FieldReason::UnreadableCountdown,countdown,observations.character_model};
+        if(countdown.confidence>=.95 && std::regex_match(countdown.text,one_or_two_digits)) {
+            fields.remaining_time.result=Recognized<int>{std::stoi(countdown.text)};
+            fields.remaining_time.reason=FieldReason::CountdownDigits;
+        }
+        return fields;
+    }
     fields.remaining_time={Unknown{},FieldReason::UnreadableTvTimer,timer,observations.character_model};
     if(std::regex_match(timer.text,std::regex("[0-9]{1,3}")) && timer.confidence>=.95) {
         fields.remaining_time.result=Recognized<int>{std::stoi(timer.text)};

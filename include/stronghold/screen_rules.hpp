@@ -34,7 +34,7 @@ enum class FieldReason {
     ShopCollapsed, UnreadableFunds, FundsIconNotSupported, FundsGlyphOutsideInterior,
     StableRestFundsText, UnreadableEnemyProgress, UnfinishedEnemyProgressAnchors,
     CompletedEnemyProgressWithoutPhaseAnchor, FinishedWaitingText, UnreadableTvTimer,
-    RectifiedTvSecondsText, RoundBoxDigits, UnreadableRound
+    RectifiedTvSecondsText, RoundBoxDigits, UnreadableRound, CountdownDigits, UnreadableCountdown
 };
 template <class T> struct Recognized { T value; };
 struct Unknown {};

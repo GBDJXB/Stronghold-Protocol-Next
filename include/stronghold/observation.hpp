@@ -50,13 +50,15 @@ struct ScreenObservations {
     CombatStructureCounts combat_structure;
     TransitionFlareCounts transition_flare;
     FundsLayoutCounts funds_layout;
-    TextObservation round_digits, funds_digits, tv_timer;
+    int countdown_green_pixels = 0;
+    TextObservation round_digits, funds_digits, tv_timer, countdown_digits;
     std::string runtime_version;
     ModelIdentity general_model, character_model;
 
     const TextObservation& text_at(TextAnchor anchor) const {
         return text[static_cast<std::size_t>(anchor)];
     }
+    bool countdown_present() const { return countdown_green_pixels>=250; }
 };
 ScreenObservations observe(const ReferenceView& view, OcrModels& models);
 }

@@ -323,7 +323,9 @@ void run_screen_rules_tests() {
             "combat_structure_return_red=3000;counter_white=250;view_ring=48;visible_playfield_regions=6",
             text_evidence("round",combat.round_digits),
             text_evidence("waiting_phase",combat.text_at(TextAnchor::WaitingPhase)),
-            text_evidence("tv_timer_quad",combat.tv_timer)
+            text_evidence("tv_timer_quad",combat.tv_timer),
+            "countdown_green_pixels=0",
+            text_evidence("countdown_digits",combat.countdown_digits)
         };
         check_equal(combat_evidence,expected_combat_evidence,"Combat evidence order changed");
 
@@ -513,6 +515,40 @@ void run_screen_rules_tests() {
         const auto timer=expect_recognized(readable_timer_fields.remaining_time,FieldReason::RectifiedTvSecondsText,
             "rectified_tv_seconds_text","Readable timer was not recognized");
         check(timer==37,"Readable timer value changed");
+
+        auto countdown=readable_timer;
+        countdown.countdown_green_pixels=250;
+        countdown.countdown_digits={"42",.95};
+        const auto countdown_fields=parse_fields(OrdinaryCombat{},countdown);
+        const auto seconds=expect_recognized(countdown_fields.remaining_time,FieldReason::CountdownDigits,
+            "countdown_digits","Readable countdown was not recognized");
+        check(seconds==42,"Countdown did not take precedence over TV timer");
+
+        countdown.countdown_digits={"7",.99};
+        const auto single_digit_fields=parse_fields(OrdinaryCombat{},countdown);
+        check(expect_recognized(single_digit_fields.remaining_time,FieldReason::CountdownDigits,
+            "countdown_digits","Single-digit countdown was not recognized")==7,"Single-digit countdown value changed");
+
+        countdown.countdown_digits={"42",.949};
+        const auto unreadable_countdown_fields=parse_fields(OrdinaryCombat{},countdown);
+        expect_unknown(unreadable_countdown_fields.remaining_time,FieldReason::UnreadableCountdown,
+            "unreadable_countdown","Unreadable countdown fell back to TV timer");
+
+        countdown.countdown_digits={"123",.99};
+        const auto long_countdown_fields=parse_fields(OrdinaryCombat{},countdown);
+        expect_unknown(long_countdown_fields.remaining_time,FieldReason::UnreadableCountdown,
+            "unreadable_countdown","Three-digit countdown was recognized");
+
+        countdown.countdown_digits={"42",.99};
+        const auto rest_timer_fields=parse_fields(OrdinaryRest{false},countdown);
+        expect_unknown(rest_timer_fields.remaining_time,FieldReason::NoSupportedVisibleTimer,
+            "no_supported_visible_timer","Rest accepted the countdown");
+
+        countdown.countdown_green_pixels=249;
+        countdown.tv_timer={"123",.95};
+        const auto below_threshold_fields=parse_fields(OrdinaryCombat{},countdown);
+        check(expect_recognized(below_threshold_fields.remaining_time,FieldReason::RectifiedTvSecondsText,
+            "rectified_tv_seconds_text","Absent countdown changed TV recognition")==123,"TV timer value changed");
 
         auto low_timer=base;
         low_timer.tv_timer={"37",.5};
