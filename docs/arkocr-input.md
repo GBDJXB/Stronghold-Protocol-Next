@@ -22,7 +22,7 @@ stronghold-capture.exe inspect-archive --archive <数据包目录> --frame <n>
 
 结果中 `frame_id` 为 `<package_id>/<六位序号>`，`directory` 为数据包目录，`capture.method` 为 `arkocr`，请求时间取 `captured_at_utc`。输出的 `metadata` 为 `{"source_format":"arkocr-package/2","frame_index":n,"manifest":…,"frame":…}`，内嵌两个原始文件。原始字节只做两处处理：去掉首尾空白，并把 CR/LF 换成空格，使 CLI 输出保持单行。JSON 字符串内不允许出现裸 CR/LF，所以这一替换不改变内容。
 
-状态记录目前只关联 WGC schema 2 存档。对数据包帧使用 `--state-output` 返回 `state_source_unsupported`，且不写任何文件。数据包帧的状态记录格式留待记录格式冻结时决定。
+分析数据包帧时，可用 `--state-output <状态目录>` 保存历史状态记录。记录通过数据包 ID 和帧序号关联原始帧，详见 [历史状态记录](state-records.md)。
 
 ## 参考布局
 

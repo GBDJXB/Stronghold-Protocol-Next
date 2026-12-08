@@ -14,11 +14,11 @@
 
 | 层 | 输入 | 输出 | 不负责 | 现有位置 |
 | --- | --- | --- | --- | --- |
-| 1. 存档读取 | 兼容存档目录或 arkocr 包目录与帧索引 | `LoadedCapture`：RGB 帧、frame_id、原始 metadata | 判断画面内容 | `src/recognition.cpp` 的 `load_capture_archive` 和 `load_arkocr_frame` |
+| 1. 存档读取 | 兼容存档目录或 arkocr 包目录与帧索引 | `LoadedCapture`：RGB 帧、frame_id、原始 metadata，录制器帧另带包 ID 和帧序号 | 判断画面内容 | `src/recognition.cpp` 的 `load_capture_archive` 和 `load_arkocr_frame` |
 | 2. 视觉观测 | 帧、固定区域 | 文字读数（文字和置信度）、像素结构计数 | 游戏语义、阈值取舍 | `src/observation.cpp` 的 `observe`、`count_combat_structure`、`count_transition_flare`、`count_funds_layout` 和 `timer_face`，OCR 由 `src/neural_text.cpp` 提供 |
 | 3. 画面分类 | 观测集合 | 画面类别、特殊视角、原因、证据 | 读取字段值 | `src/screen_rules.cpp` 的 `classify` |
 | 4. 字段解析 | 普通局内布局、观测集合 | 阶段、剩余时间、资金，各带有效性、原因和来源 | 改变画面类别 | `src/screen_rules.cpp` 的 `parse_fields` |
-| 5. 状态记录 | 分析结果 | 不可变的历史 `StateRecord` | 判断记录是否代表当前状态 | `src/state.cpp` |
+| 5. 状态记录 | WGC 存档或 arkocr 数据包帧的分析结果 | 不可变的历史 `StateRecord`，以 `wgc_record` 或 `package_frame` 关联来源 | 判断记录是否代表当前状态 | `src/state.cpp` |
 
 跨帧融合不在这五层之内。它把多帧的历史记录合成策略使用的当前状态，例如按时间淘汰旧值。这属于后续的缓存更新设计，本链路只产出单帧的历史观测。
 

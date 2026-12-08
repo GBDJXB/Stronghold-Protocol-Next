@@ -82,6 +82,7 @@ void help() {
         "stronghold-capture inspect-archive --archive <directory> [--frame <n>]\n"
         "stronghold-capture --self-test-recognition\n"
         "With --frame, --archive names an arkocr package directory and n is a 1-based frame index.\n"
+        "--state-output saves a historical record for a WGC archive or an arkocr package frame.\n"
         "Captures an opaque, unobscured Arknights client area; focus is not required. No game inputs.\n";
 }
 }

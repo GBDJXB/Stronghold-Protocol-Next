@@ -73,9 +73,10 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
     };
     if(first.id!=package_id+"/000001"||second.id!=package_id+"/000002"||!near_color(first.capture.frame,first_color)||
        !near_color(second.capture.frame,second_color)||first.capture.frame.source_time_100ns!=247599596817LL||
-       second.capture.frame.source_time_100ns!=247599796817LL||first.format!=ArchiveFormat::ArkocrFrame||
-       second.format!=ArchiveFormat::ArkocrFrame)
-        throw Error("test_failed","Arkocr frames lost identity, RGB, size, timestamp, or format");
+       second.capture.frame.source_time_100ns!=247599796817LL||!first.package_frame||!second.package_frame||
+       first.package_frame->package_id!=package_id||second.package_frame->package_id!=package_id||
+       first.package_frame->index!=1||second.package_frame->index!=2)
+        throw Error("test_failed","Arkocr frames lost identity, RGB, size, or timestamp");
     auto check_metadata=[&](const LoadedCapture& loaded,int index,const std::string& expected_frame) {
         const auto metadata=winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(wide(loaded.metadata_json)));
         const auto expected="{\"source_format\":\"arkocr-package/2\",\"frame_index\":"+std::to_string(index)+
@@ -139,10 +140,30 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
         arkocr_error("recognition_model",[&]{analyze_capture(sized,models);});
     }
     std::cout << "recognition: window sizes below UI scale 0.75 or outside 4:3-2558x1343 rejected passed\n";
-    const auto output=root/L"arkocr-state-must-not-exist";
-    arkocr_error("state_source_unsupported",[&]{save_state_record(arkocr_analysis,output);});
-    if(fs::exists(output)) throw Error("test_failed","Unsupported arkocr state created output files");
-    std::cout << "recognition: arkocr state persistence rejected before filesystem writes passed\n";
+    const auto output=root/L"arkocr-states";
+    const auto state=load_state_record(save_state_record(arkocr_analysis,output));
+    const auto& source=std::get<PackageFrameSource>(state.source);
+    if(source.package_id!=package_id||source.frame_index!=1||source.captured_at!=first.capture.requested_at||
+       source.source_time_100ns!=first.capture.frame.source_time_100ns||source.package_directory!=fs::absolute(package)||
+       state.source_metadata_json!=first.metadata_json)
+        throw Error("test_failed","Package state lost frame linkage or metadata");
+    const auto original=state_record_json(state);
+    const auto corrupt=output/L"corrupt.json";
+    auto bad_package_state=[&](const std::string& from,const std::string& to,const char* code="state_invalid") {
+        auto content=original;
+        const auto pos=content.find(from);
+        if(pos==std::string::npos) throw Error("test_failed","Package state corruption fixture missing");
+        content.replace(pos,from.size(),to);
+        write_text(corrupt,content);
+        arkocr_error(code,[&]{load_state_record(corrupt);});
+    };
+    bad_package_state("\"frame_index\":1","\"frame_index\":2");
+    bad_package_state(package_id,"arkocr-20261205T094254Z-aaaaaaaaaaaa");
+    bad_package_state(source.captured_at,"2026-12-05T09:42:50.261Z");
+    bad_package_state("\"source_time_100ns\":\"247599596817\"","\"source_time_100ns\":\"247599596818\"");
+    bad_package_state("\"kind\":\"package_frame\"","\"kind\":\"unknown\"");
+    bad_package_state("\"schema_version\":3","\"schema_version\":2","state_version");
+    std::cout << "state: arkocr package frame roundtrip, linkage, kind, and version passed\n";
 }
 }
 void run_screen_rules_tests();
@@ -244,7 +265,7 @@ int run_recognition_tests() {
         c.frame.source_time_100ns = 1;
         const auto saved = save_capture(c, root);
         const auto loaded = load_capture_archive(saved.directory);
-        if (loaded.id != saved.id || loaded.capture.frame.rgb != c.frame.rgb ||
+        if (loaded.id != saved.id || loaded.package_frame || loaded.capture.frame.rgb != c.frame.rgb ||
             loaded.capture.window.process_created != c.window.process_created || loaded.capture.window.title != c.window.title ||
             loaded.capture.frame.width != 2 || loaded.capture.frame.height != 1 || loaded.capture.frame.source_time_100ns != 1)
             throw Error("test_failed", "Archive did not preserve RGB pixels and source association");
@@ -267,9 +288,11 @@ int run_recognition_tests() {
         synthetic.remaining_time={"recognized",47,.99,"synthetic_fixture","47",std::string(64,'c'),std::string(64,'d')};
         const auto record_file=save_state_record(synthetic,root / L"states");
         const auto state=load_state_record(record_file);
+        const auto& state_source=std::get<WgcRecordSource>(state.source);
         if(state.observation_status!="historical" || state.funds.value!=4 || state.funds.status!="recognized" ||
-           state.frame_id!=saved.id || state.source_metadata_json!=loaded.metadata_json ||
-           state.request_start!=c.requested_at || state.funds.model_sha256!=std::string(64,'a'))
+           state_source.frame_id!=saved.id || state.source_metadata_json!=loaded.metadata_json ||
+           state_source.request_start!=c.requested_at || state_source.request_end!=c.completed_at ||
+           state_source.directory!=fs::absolute(saved.directory) || state.funds.model_sha256!=std::string(64,'a'))
             throw Error("test_failed","Saved state lost historical value/source/provenance");
         if(state.stage.value!="combat" || state.remaining_time.value!=47 || state.remaining_time.model_sha256!=std::string(64,'c'))
             throw Error("test_failed","State lost independent stage/time provenance");
@@ -296,7 +319,7 @@ int run_recognition_tests() {
         };
         for(const auto& category : {"ordinary_in_game", "out_of_game", "special_in_game"}) {
             auto classified=observation;
-            classified.category=category; classified.special_view=classified.category=="special_in_game"?"result":"";
+            classified.category=category; classified.special_view=classified.category=="special_in_game"?"covenant_overlay":"";
             classified.model_sha256=std::string(64,'e'); classified.dictionary_sha256=std::string(64,'f');
             classified.runtime_version="synthetic-runtime";
             const auto complete_file=save_state_record(classified,root/L"classifier-provenance");
@@ -312,7 +335,7 @@ int run_recognition_tests() {
                 state_error("state_invalid",[&]{load_state_record(corrupt);});
             }
         }
-        for(const auto* view : {"result","covenant_overlay","role_skill_overlay","information"}) {
+        for(const auto* view : {"covenant_overlay","role_skill_overlay"}) {
             auto special=observation;
             special.category="special_in_game";
             special.special_view=view;
@@ -323,13 +346,23 @@ int run_recognition_tests() {
             if(historical.special_view!=view || historical.category!="special_in_game" ||
                historical.observation_status!="historical")
                 throw Error("test_failed","Special state did not round-trip as historical");
+            if(special.special_view=="covenant_overlay") {
+                const auto valid_special=state_record_json(historical);
+                for(const auto* legacy_view : {"result","information"}) {
+                    auto content=valid_special;
+                    content.replace(content.find(special.special_view),special.special_view.size(),legacy_view);
+                    {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<content;}
+                    state_error("state_invalid",[&]{load_state_record(corrupt);});
+                }
+            }
         }
         if(fs::exists(root/L"invalid-classifier-output")) throw Error("test_failed","Incomplete classifier state was published");
         const auto unsupported=load_state_record(unknown_file);
         if(!unsupported.model_sha256.empty() || !unsupported.dictionary_sha256.empty() || !unsupported.runtime_version.empty())
             throw Error("test_failed","Unsupported-dimensions fixture unexpectedly has classifier provenance");
         std::cout << "state: classifier provenance validation passed\n";
-        bad_state("\"schema_version\":2","\"schema_version\":99","state_version");
+        bad_state("\"schema_version\":3","\"schema_version\":1","state_version");
+        bad_state("\"schema_version\":3","\"schema_version\":99","state_version");
         bad_state("\"stage\":","\"missing_stage\":","state_invalid");
         bad_state("\"remaining_time\":","\"missing_remaining_time\":","state_invalid");
         bad_state("\"remaining_time_unit\":\"seconds\"","\"remaining_time_unit\":\"minutes\"","state_invalid");
@@ -483,13 +516,16 @@ int run_recognition_tests() {
                 throw Error("test_failed","Special subtype missing");
             const auto special_file=save_state_record(special,root/L"special-history");
             const auto historical=load_state_record(special_file);
+            const auto& historical_frame=std::get<WgcRecordSource>(historical.source).frame_id;
+            const auto original=load_state_record(record_file);
             if(historical.category!="special_in_game" || historical.special_view!=special.special_view ||
-               historical.frame_id!=special.source.id || historical.funds.value || historical.stage.value || historical.stage.status!="unknown" || historical.remaining_time.value || historical.remaining_time.status!="unknown" || historical.observation_status!="historical" ||
-               load_state_record(record_file).funds.value!=4 || load_state_record(record_file).frame_id!=saved.id)
+               historical_frame!=special.source.id || historical.funds.value || historical.stage.value || historical.stage.status!="unknown" || historical.remaining_time.value || historical.remaining_time.status!="unknown" || historical.observation_status!="historical" ||
+               original.funds.value!=4 || std::get<WgcRecordSource>(original.source).frame_id!=saved.id)
                 throw Error("test_failed","Special historical snapshot lost subtype/source or confirmed ordinary fields");
             if(!previous_file.empty()) {
                 const auto previous=load_state_record(previous_file);
-                if(previous.funds.value!=4 || previous.frame_id!=previous_frame || previous.frame_id==historical.frame_id)
+                const auto& frame=std::get<WgcRecordSource>(previous.source).frame_id;
+                if(previous.funds.value!=4 || frame!=previous_frame || frame==historical_frame)
                     throw Error("test_failed","Special view overwrote previous ordinary funds/source");
             }
             std::cout << "recognition: supported development special view passed\n";

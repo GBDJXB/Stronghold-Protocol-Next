@@ -213,7 +213,7 @@ LoadedCapture load_capture_archive(const fs::path& directory) {
 }
 LoadedCapture load_arkocr_frame(const fs::path& package_directory,int index) {
     Apartment apartment;
-    LoadedCapture loaded; loaded.directory=fs::absolute(package_directory); loaded.format=ArchiveFormat::ArkocrFrame;
+    LoadedCapture loaded; loaded.directory=fs::absolute(package_directory);
     const auto manifest_bytes=read_metadata(loaded.directory / L"manifest.json");
     const auto manifest=parse_metadata(manifest_bytes,"manifest.json");
     try {
@@ -247,6 +247,7 @@ LoadedCapture load_arkocr_frame(const fs::path& package_directory,int index) {
         c.frame=read_image(jpeg,c.window.width,c.window.height,GUID_ContainerFormatJpeg);
         c.frame.source_time_100ns=static_cast<std::int64_t>(time); c.method="arkocr";
         loaded.id=package_id+"/"+stem;
+        loaded.package_frame=PackageFrame{package_id,index};
         loaded.metadata_json="{\"source_format\":\"arkocr-package/2\",\"frame_index\":"+digits+
             ",\"manifest\":"+one_line_json(manifest_bytes)+",\"frame\":"+one_line_json(frame_bytes)+"}";
     } catch(const winrt::hresult_error&) { throw Error("archive_metadata_invalid","Cannot read typed arkocr metadata"); }

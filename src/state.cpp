@@ -6,6 +6,7 @@
 #include <charconv>
 #include <fstream>
 #include <limits>
+#include <regex>
 namespace stronghold {
 namespace {
 using namespace winrt::Windows::Data::Json;
@@ -32,16 +33,57 @@ void digest(const std::string& s) {
     if(s.empty()) return;
     if(s.size()!=64 || s.find_first_not_of("0123456789abcdef")!=std::string::npos) invalid("sha256");
 }
+std::uint64_t decimal(const JsonObject& o,const char* key) {
+    const auto value=text(o,key);
+    std::uint64_t n=0;
+    const auto parsed=std::from_chars(value.data(),value.data()+value.size(),n);
+    if(value.empty()||parsed.ec!=std::errc{}||parsed.ptr!=value.data()+value.size()) invalid(key);
+    return n;
+}
+int package_frame_index(const JsonObject& o) {
+    const auto index=number(o,"frame_index");
+    if(std::trunc(index)!=index||index<1||index>999999) invalid("frame_index");
+    return static_cast<int>(index);
+}
+std::int64_t package_source_time(const JsonObject& o) {
+    const auto time=decimal(o,"source_time_100ns");
+    if(time>INT64_MAX) invalid("source_time_100ns");
+    return static_cast<std::int64_t>(time);
+}
+void validate_source(const WgcRecordSource& source,const JsonObject& m) {
+    if(source.frame_id.empty()||!source.directory.is_absolute()) invalid("source/id");
+    timestamp(source.request_start); timestamp(source.request_end);
+    if(source.request_end<source.request_start) invalid("request_end");
+    if(number(m,"schema_version")!=2||text(m,"frame_id")!=source.frame_id||text(m,"request_start")!=source.request_start||
+       text(m,"request_end")!=source.request_end||text(object(m,"raw"),"path")!="raw.png") invalid("source linkage");
+    auto source_frame=object(m,"source_frame");
+    if(text(source_frame,"clock")!="qpc"||text(source_frame,"unit")!="100ns"||!source_frame.HasKey(L"time")) invalid("source_frame");
+    if(source_frame.GetNamedValue(L"time").ValueType()!=JsonValueType::Null) {
+        auto ticks=decimal(source_frame,"time");if(ticks==0||ticks>INT64_MAX) invalid("source_frame.time");
+    }
+    auto window=object(m,"window");
+    auto hwnd=number(window,"hwnd"),pid=number(window,"pid");
+    if(std::trunc(hwnd)!=hwnd||hwnd<0||hwnd>9007199254740991.0||std::trunc(pid)!=pid||pid<0||pid>UINT32_MAX||!window.HasKey(L"process_created")) invalid("source identity");
+    if(window.GetNamedValue(L"process_created").ValueType()!=JsonValueType::Null) decimal(window,"process_created");
+}
+void validate_source(const PackageFrameSource& source,const JsonObject& metadata) {
+    static const std::regex id_pattern(R"(arkocr-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12})");
+    if(!std::regex_match(source.package_id,id_pattern)) invalid("package_id");
+    if(!source.package_directory.is_absolute()) invalid("package_directory");
+    timestamp(source.captured_at);
+    const auto frame=object(metadata,"frame");
+    if(text(metadata,"source_format")!="arkocr-package/2"||package_frame_index(metadata)!=source.frame_index||
+       text(object(metadata,"manifest"),"package_id")!=source.package_id||number(frame,"index")!=source.frame_index||
+       text(frame,"captured_at_utc")!=source.captured_at||package_source_time(frame)!=source.source_time_100ns)
+        invalid("source linkage");
+}
 void validate(const StateRecord& r) {
-    if(r.id.empty()||r.frame_id.empty()||r.source_directory.empty()||!r.source_directory.is_absolute()) invalid("source/id");
+    if(r.id.empty()) invalid("id");
     if(r.observation_status!="historical") invalid("observation_status");
-    timestamp(r.saved_at); timestamp(r.request_start); timestamp(r.request_end);
-    if(r.request_end<r.request_start) invalid("request_end");
+    timestamp(r.saved_at);
     if(r.category!="unknown"&&r.category!="ordinary_in_game"&&r.category!="out_of_game"&&r.category!="special_in_game") invalid("category");
     if(r.category=="special_in_game") {
-        // Schema 2 records from older recognizers can contain historical information and result views.
-        if(r.special_view!="result" && r.special_view!="covenant_overlay" &&
-           r.special_view!="role_skill_overlay" && r.special_view!="information") invalid("special_view");
+        if(r.special_view!="covenant_overlay" && r.special_view!="role_skill_overlay") invalid("special_view");
     } else if(!r.special_view.empty()) invalid("special_view");
     if(r.recognizer_version.empty()||r.reason.empty()) invalid("recognizer/reason");
     if(r.category!="unknown" && (r.model_sha256.empty()||r.dictionary_sha256.empty()||r.runtime_version.empty())) invalid("classifier provenance");
@@ -63,30 +105,31 @@ void validate(const StateRecord& r) {
         if(!f.value||*f.value<0||f.model_sha256.empty()||f.dictionary_sha256.empty()||r.runtime_version.empty()||r.category!="ordinary_in_game") invalid("funds.recognized");
     } else if(f.status!="unknown"||f.value) invalid("funds.status/value");
     if(r.source_metadata_json.size()>metadata_limit) throw Error("state_resource_limit","Source metadata exceeds limit");
-    auto decimal=[](const std::string& value) {
-        std::uint64_t n=0;auto parsed=std::from_chars(value.data(),value.data()+value.size(),n);
-        if(value.empty()||parsed.ec!=std::errc{}||parsed.ptr!=value.data()+value.size()) invalid("source decimal");return n;
-    };
-    auto m=JsonObject::Parse(winrt::hstring(wide(r.source_metadata_json)));
-    if(number(m,"schema_version")!=2||text(m,"frame_id")!=r.frame_id||text(m,"request_start")!=r.request_start||text(m,"request_end")!=r.request_end||text(object(m,"raw"),"path")!="raw.png") invalid("source linkage");
-    auto source_frame=object(m,"source_frame");
-    if(text(source_frame,"clock")!="qpc"||text(source_frame,"unit")!="100ns"||!source_frame.HasKey(L"time")) invalid("source_frame");
-    auto qpc=source_frame.GetNamedValue(L"time");
-    if(qpc.ValueType()!=JsonValueType::Null) {
-        auto ticks=decimal(text(source_frame,"time"));if(ticks==0||ticks>INT64_MAX) invalid("source_frame.time");
-    }
-    auto window=object(m,"window");
-    auto hwnd=number(window,"hwnd"),pid=number(window,"pid");
-    if(std::trunc(hwnd)!=hwnd||hwnd<0||hwnd>9007199254740991.0||std::trunc(pid)!=pid||pid<0||pid>UINT32_MAX||!window.HasKey(L"process_created")) invalid("source identity");
-    auto created=window.GetNamedValue(L"process_created");
-    if(created.ValueType()!=JsonValueType::Null) decimal(text(window,"process_created"));
+    const auto metadata=JsonObject::Parse(winrt::hstring(wide(r.source_metadata_json)));
+    std::visit([&](const auto& source) { validate_source(source,metadata); },r.source);
+}
+std::string serialize_source(const WgcRecordSource& source) {
+    return "{\"kind\":\"wgc_record\",\"frame_id\":"+quote_json(source.frame_id)+
+        ",\"directory\":"+quote_json(utf8(source.directory.wstring()))+
+        ",\"request_start\":"+quote_json(source.request_start)+",\"request_end\":"+quote_json(source.request_end);
+}
+std::string serialize_source(const PackageFrameSource& source) {
+    return "{\"kind\":\"package_frame\",\"package_id\":"+quote_json(source.package_id)+
+        ",\"frame_index\":"+std::to_string(source.frame_index)+",\"captured_at\":"+quote_json(source.captured_at)+
+        ",\"source_time_100ns\":"+quote_json(std::to_string(source.source_time_100ns))+
+        ",\"package_directory\":"+quote_json(utf8(source.package_directory.wstring()));
 }
 std::string serialize(const StateRecord& r) {
     // All observations share this snapshot's immutable frame/source linkage.
     auto extra=[&](const auto& observation,const std::string& value) {
         return "{\"status\":"+quote_json(observation.status)+",\"value\":"+value+",\"confidence\":"+std::to_string(observation.confidence)+",\"reason\":"+quote_json(observation.reason)+",\"raw_text\":"+quote_json(observation.raw_text)+",\"model_sha256\":"+quote_json(observation.model_sha256)+",\"dictionary_sha256\":"+quote_json(observation.dictionary_sha256)+"}";
     };
-    std::string s="{\"schema_version\":2,\"id\":"+quote_json(r.id)+",\"saved_at\":"+quote_json(r.saved_at)+",\"observation_status\":\"historical\",\"source\":{\"frame_id\":"+quote_json(r.frame_id)+",\"directory\":"+quote_json(utf8(r.source_directory.wstring()))+",\"request_start\":"+quote_json(r.request_start)+",\"request_end\":"+quote_json(r.request_end)+",\"metadata_json\":"+quote_json(r.source_metadata_json)+"},\"category\":"+quote_json(r.category)+",\"special_view\":"+quote_json(r.special_view)+",\"reason\":"+quote_json(r.reason)+",\"recognizer_version\":"+quote_json(r.recognizer_version)+",\"runtime_version\":"+quote_json(r.runtime_version)+",\"model_sha256\":"+quote_json(r.model_sha256)+",\"dictionary_sha256\":"+quote_json(r.dictionary_sha256);
+    const auto source=std::visit([](const auto& value) { return serialize_source(value); },r.source);
+    std::string s="{\"schema_version\":3,\"id\":"+quote_json(r.id)+",\"saved_at\":"+quote_json(r.saved_at)+
+        ",\"observation_status\":\"historical\",\"source\":"+source+",\"metadata_json\":"+quote_json(r.source_metadata_json)+
+        "},\"category\":"+quote_json(r.category)+",\"special_view\":"+quote_json(r.special_view)+",\"reason\":"+quote_json(r.reason)+
+        ",\"recognizer_version\":"+quote_json(r.recognizer_version)+",\"runtime_version\":"+quote_json(r.runtime_version)+
+        ",\"model_sha256\":"+quote_json(r.model_sha256)+",\"dictionary_sha256\":"+quote_json(r.dictionary_sha256);
     s+=",\"funds\":"+extra(r.funds,r.funds.value?std::to_string(*r.funds.value):"null");
     s+=",\"stage\":"+extra(r.stage,r.stage.value?quote_json(*r.stage.value):"null")+",\"remaining_time_unit\":\"seconds\",\"remaining_time\":"+extra(r.remaining_time,r.remaining_time.value?std::to_string(*r.remaining_time.value):"null")+",\"evidence\":[";
     for(size_t i=0;i<r.evidence.size();++i) {if(i)s+=',';s+=quote_json(r.evidence[i]);} return s+"]}";
@@ -94,10 +137,19 @@ std::string serialize(const StateRecord& r) {
 StateRecord parse(const std::string& content) {
     try {
         auto o=JsonObject::Parse(winrt::hstring(wide(content)));
-        if(number(o,"schema_version")!=2) throw Error("state_version","Only state schema 2 is supported");
+        if(number(o,"schema_version")!=3) throw Error("state_version","Only state schema 3 is supported");
         StateRecord r;
         r.id=text(o,"id");r.saved_at=text(o,"saved_at");r.observation_status=text(o,"observation_status");
-        auto source=object(o,"source");r.frame_id=text(source,"frame_id");r.source_directory=wide(text(source,"directory"));r.source_metadata_json=text(source,"metadata_json");r.request_start=text(source,"request_start");r.request_end=text(source,"request_end");
+        const auto source=object(o,"source");
+        const auto kind=text(source,"kind");
+        if(kind=="wgc_record") {
+            r.source=WgcRecordSource{text(source,"frame_id"),text(source,"request_start"),text(source,"request_end"),
+                wide(text(source,"directory"))};
+        } else if(kind=="package_frame") {
+            r.source=PackageFrameSource{text(source,"package_id"),text(source,"captured_at"),package_frame_index(source),
+                package_source_time(source),wide(text(source,"package_directory"))};
+        } else invalid("source.kind");
+        r.source_metadata_json=text(source,"metadata_json");
         r.category=text(o,"category");r.special_view=text(o,"special_view");r.reason=text(o,"reason");r.recognizer_version=text(o,"recognizer_version");r.runtime_version=text(o,"runtime_version");r.model_sha256=text(o,"model_sha256");r.dictionary_sha256=text(o,"dictionary_sha256");
         if(text(o,"remaining_time_unit")!="seconds") invalid("remaining_time_unit");
         auto read_observation=[&](const char* key,auto& target) {
@@ -124,11 +176,16 @@ StateRecord parse(const std::string& content) {
 }
 std::string state_record_json(const StateRecord& record) { auto content=serialize(record); if(content.size()>record_limit) throw Error("state_resource_limit","State exceeds size limit"); parse(content); return content; }
 fs::path save_state_record(const Analysis& a,const fs::path& output) {
-    if(a.source.format!=ArchiveFormat::WgcRecord)
-        throw Error("state_source_unsupported","State records link only schema-2 WGC archives");
     if(a.source.directory.empty()) invalid("source.directory");
-    StateRecord r;r.id=unique_id();r.saved_at=utc_now();r.frame_id=a.source.id;r.source_directory=fs::absolute(a.source.directory);r.source_metadata_json=a.source.metadata_json;
-    r.request_start=a.source.capture.requested_at;r.request_end=a.source.capture.completed_at;r.category=a.category;r.special_view=a.special_view;r.reason=a.reason;r.recognizer_version=a.recognizer_version;r.runtime_version=a.runtime_version;r.model_sha256=a.model_sha256;r.dictionary_sha256=a.dictionary_sha256;r.evidence=a.evidence;r.funds=a.funds;r.stage=a.stage;r.remaining_time=a.remaining_time;
+    StateRecord r;r.id=unique_id();r.saved_at=utc_now();r.source_metadata_json=a.source.metadata_json;
+    const auto directory=fs::absolute(a.source.directory);
+    const auto& capture=a.source.capture;
+    if(const auto& frame=a.source.package_frame) {
+        r.source=PackageFrameSource{frame->package_id,capture.requested_at,frame->index,capture.frame.source_time_100ns,directory};
+    } else {
+        r.source=WgcRecordSource{a.source.id,capture.requested_at,capture.completed_at,directory};
+    }
+    r.category=a.category;r.special_view=a.special_view;r.reason=a.reason;r.recognizer_version=a.recognizer_version;r.runtime_version=a.runtime_version;r.model_sha256=a.model_sha256;r.dictionary_sha256=a.dictionary_sha256;r.evidence=a.evidence;r.funds=a.funds;r.stage=a.stage;r.remaining_time=a.remaining_time;
     // Reuse the public-load validation contract before any filesystem mutation.
     const auto content=serialize(r);if(content.size()>record_limit) throw Error("state_resource_limit","State exceeds size limit");parse(content);
     std::error_code ec;fs::create_directories(output,ec);if(ec) throw Error("state_io","Cannot create state output directory");
