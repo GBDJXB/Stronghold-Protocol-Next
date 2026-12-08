@@ -23,5 +23,6 @@ struct StateRecord {
 };
 fs::path save_state_record(const Analysis& analysis, const fs::path& output);
 StateRecord load_state_record(const fs::path& file);
+std::optional<std::int64_t> source_time_100ns(const StateRecord& record);
 std::string state_record_json(const StateRecord& record);
 }

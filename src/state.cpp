@@ -50,17 +50,21 @@ std::int64_t package_source_time(const JsonObject& o) {
     if(time>INT64_MAX) invalid("source_time_100ns");
     return static_cast<std::int64_t>(time);
 }
+std::optional<std::int64_t> wgc_source_time(const JsonObject& metadata) {
+    auto source_frame=object(metadata,"source_frame");
+    if(text(source_frame,"clock")!="qpc"||text(source_frame,"unit")!="100ns"||!source_frame.HasKey(L"time")) invalid("source_frame");
+    if(source_frame.GetNamedValue(L"time").ValueType()==JsonValueType::Null) return std::nullopt;
+    const auto ticks=decimal(source_frame,"time");
+    if(ticks==0||ticks>INT64_MAX) invalid("source_frame.time");
+    return static_cast<std::int64_t>(ticks);
+}
 void validate_source(const WgcRecordSource& source,const JsonObject& m) {
     if(source.frame_id.empty()||!source.directory.is_absolute()) invalid("source/id");
     timestamp(source.request_start); timestamp(source.request_end);
     if(source.request_end<source.request_start) invalid("request_end");
     if(number(m,"schema_version")!=2||text(m,"frame_id")!=source.frame_id||text(m,"request_start")!=source.request_start||
        text(m,"request_end")!=source.request_end||text(object(m,"raw"),"path")!="raw.png") invalid("source linkage");
-    auto source_frame=object(m,"source_frame");
-    if(text(source_frame,"clock")!="qpc"||text(source_frame,"unit")!="100ns"||!source_frame.HasKey(L"time")) invalid("source_frame");
-    if(source_frame.GetNamedValue(L"time").ValueType()!=JsonValueType::Null) {
-        auto ticks=decimal(source_frame,"time");if(ticks==0||ticks>INT64_MAX) invalid("source_frame.time");
-    }
+    (void)wgc_source_time(m);
     auto window=object(m,"window");
     auto hwnd=number(window,"hwnd"),pid=number(window,"pid");
     if(std::trunc(hwnd)!=hwnd||hwnd<0||hwnd>9007199254740991.0||std::trunc(pid)!=pid||pid<0||pid>UINT32_MAX||!window.HasKey(L"process_created")) invalid("source identity");
@@ -225,5 +229,18 @@ StateRecord load_state_record(const fs::path& file) {
     if(content.size()>record_limit) throw Error("state_resource_limit","State exceeds size limit");
     if(in.bad()||(!in.eof()&&in.fail())) throw Error("state_io","Cannot read state record");
     return parse(content);
+}
+std::optional<std::int64_t> source_time_100ns(const StateRecord& record) {
+    if(const auto* source=std::get_if<PackageFrameSource>(&record.source)) return source->source_time_100ns;
+    try {
+        if(record.source_metadata_json.size()>metadata_limit) throw Error("state_resource_limit","Source metadata exceeds limit");
+        const auto metadata=JsonObject::Parse(winrt::hstring(wide(record.source_metadata_json)));
+        return wgc_source_time(metadata);
+    } catch(const winrt::hresult_error&) {
+        throw Error("state_invalid","Malformed or inconsistent state JSON");
+    } catch(const Error& e) {
+        if(e.code=="utf8") throw Error("state_invalid","State JSON is not UTF-8");
+        throw;
+    }
 }
 }
