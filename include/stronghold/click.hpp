@@ -118,8 +118,9 @@ struct ClickObservation {
     // The pending request ID during confirmation, the recovery ID while recovering,
     // and a caller-unique ID for current-state observations.
     ClickRequestId request_id;
-    // The complete trusted state snapshot recognized from the captured frame. Its
-    // state version must increase for each accepted observation.
+    // The complete trusted state snapshot recognized from the captured frame. The
+    // version is a value version that changes only when recognized values change;
+    // freshness is determined by captured_at_100ns, which must strictly increase.
     ConfirmedClickState state;
     // Frame capture time, not recognition completion time, in ClickClock's domain.
     ClickMonotonicTime captured_at_100ns = 0;
@@ -275,7 +276,6 @@ private:
     struct PendingClick {
         ClickEvent event;
         std::vector<TrustedNetworkOutcome> network_outcomes;
-        std::uint64_t last_state_version = 0;
         ClickMonotonicTime last_capture_time = 0;
         ClickMonotonicTime deadline_at_100ns = 0;
         Window target;
@@ -286,12 +286,10 @@ private:
         Window target;
         ClickMonotonicTime started_at_100ns = 0;
         ClickMonotonicTime last_capture_time = 0;
-        std::uint64_t last_state_version = 0;
     };
 
     struct PausedClick {
         Window target;
-        std::uint64_t last_state_version;
     };
 
     ClickInput& input_;

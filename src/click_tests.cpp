@@ -318,6 +318,33 @@ void test_early_rejection_event_facts() {
     expect(input.calls.empty(), "An early-rejected request reached the input sink.");
 }
 
+void test_current_state_value_version_uses_capture_time() {
+    const auto fixture = make_click_fixture();
+    FakeClickClock clock(100);
+    RecordingClickInput input;
+    std::atomic_bool stop{false};
+    ClickWorkflow workflow(input, stop, clock);
+
+    const auto initial = observe_current_state(
+        workflow, fixture.source, 100, "value-version-seed");
+    const auto unchanged = observe_at(clock, workflow, {
+        "value-version-unchanged", fixture.source, 101, false
+    });
+    const auto stale = observe_at(clock, workflow, {
+        "value-version-stale", fixture.source, 101, false
+    });
+    expect(initial.accepted && initial.code == "state_updated" &&
+               unchanged.accepted && unchanged.code == "state_updated",
+           "Same-version current-state frames with newer capture times were not accepted.");
+    expect(!stale.accepted && stale.code == "observation_stale_time",
+           "A current-state frame with a non-increasing capture time was not rejected.");
+
+    const auto click = workflow.click(
+        synthetic_request_for(fixture.window, "value-version-click", 7));
+    expect(click.admitted && click.submitted,
+           "A click request using the unchanged current value version was not admitted.");
+}
+
 void test_client_bounds_and_invalid_transition_region() {
     const auto window = fixture_window();
     const auto source = synthetic_source_state(window);
@@ -663,18 +690,6 @@ void test_recovery_and_authorization() {
            wrong_source_observation.code == "recovery_window_mismatch",
            "A fresh frame from the wrong window source unlocked recovery.");
 
-    auto stale_version_recovery = synthetic_state;
-    stale_version_recovery.version = 7;
-    const auto stale_version_observation = observe_at(recovery_clock, recovery_workflow, {
-        authorized_recovery.recovery_request_id,
-        stale_version_recovery,
-        recovery_start + 1,
-        false
-    });
-    expect(!stale_version_observation.accepted &&
-           stale_version_observation.code == "recovery_stale_version",
-           "An old state version unlocked recovery.");
-
     auto fresh_recovered_state = synthetic_state;
     fresh_recovered_state.version = 8;
     const auto stale_capture_observation = observe_at(recovery_clock, recovery_workflow, {
@@ -777,13 +792,13 @@ void test_recovery_and_authorization() {
 
 }
 
-void test_recovery_preserves_latest_checked_version() {
+void test_recovery_accepts_unchanged_value_version() {
     const auto fixture = make_click_fixture();
     for (const bool loading_case : {false, true}) {
         const ClickMonotonicTime base_time =
             loading_case ? ClickMonotonicTime{30000} : ClickMonotonicTime{20000};
         const std::string request_id = loading_case ?
-            "synthetic-loading-timeout" : "synthetic-unexpected-version";
+            "synthetic-loading-timeout" : "synthetic-unexpected-state";
         FakeClickClock clock(base_time);
         RecordingClickInput input;
         std::atomic_bool stop{false};
@@ -794,7 +809,7 @@ void test_recovery_preserves_latest_checked_version() {
         expect(observe_current_state(
                    workflow, fixture.source, base_time, request_id + "-seed").code ==
                    "state_updated",
-               "The recovery-version fixture state was not accepted.");
+               "The recovery value-version fixture state was not accepted.");
         expect(workflow.click({
             request_id,
             fixture.window,
@@ -803,7 +818,7 @@ void test_recovery_preserves_latest_checked_version() {
             "synthetic-transition-a",
             std::nullopt
         }).submitted,
-               "The recovery-version fixture click was not submitted.");
+               "The recovery value-version fixture click was not submitted.");
 
         auto processed_v9 = fixture.source;
         processed_v9.id = request_id + "-v9";
@@ -831,35 +846,29 @@ void test_recovery_preserves_latest_checked_version() {
 
         const auto recovery = workflow.resume(request_id + "-authorization");
         expect(recovery.authorized,
-               "The recovery-version fixture was not authorized for recovery.");
+               "The recovery value-version fixture was not authorized for recovery.");
         const auto recovery_start = clock.now_100ns();
-        for (const std::uint64_t stale_version : {8ULL, 9ULL}) {
-            auto stale_state = fixture.source;
-            stale_state.version = stale_version;
-            const auto stale_result = observe_at(clock, workflow, {
-                recovery.recovery_request_id,
-                stale_state,
-                recovery_start + stale_version - 7,
-                false
-            });
-            expect(!stale_result.accepted &&
-                       stale_result.code == "recovery_stale_version" &&
-                       workflow.phase() == ClickPhase::recovering,
-                   "Recovery accepted a frame at or below the last processed version.");
-        }
+        const auto boundary = observe_at(clock, workflow, {
+            recovery.recovery_request_id,
+            processed_v9,
+            recovery_start,
+            false
+        });
+        expect(!boundary.accepted &&
+                   boundary.code == "recovery_frame_not_after_start" &&
+                   workflow.phase() == ClickPhase::recovering,
+               "Recovery accepted a frame captured at the authorization boundary.");
 
-        auto fresh_v10 = fixture.source;
-        fresh_v10.version = 10;
         const auto recovered = observe_at(clock, workflow, {
             recovery.recovery_request_id,
-            fresh_v10,
-            recovery_start + 4,
+            processed_v9,
+            recovery_start + 2,
             false
         });
         expect(recovered.accepted &&
                    recovered.code == "recovered" &&
                    recovered.phase == ClickPhase::idle,
-               "Recovery did not accept a strictly newer v10 frame.");
+               "Recovery did not accept an unchanged value version from a fresh frame.");
     }
 }
 
@@ -1579,17 +1588,17 @@ void test_stale_and_concurrent_observations() {
     expect(!stale_time.accepted && stale_time.waiting &&
            stale_time.code == "observation_stale_time",
            "An older capture time was not rejected.");
-    auto stale_version_target = synthetic_target_state;
-    stale_version_target.version = 8;
-    const auto stale_version = observe_at(stale_clock, stale_workflow, {
+    auto unchanged_source_state = synthetic_state;
+    unchanged_source_state.version = 8;
+    const auto unchanged_version = observe_at(stale_clock, stale_workflow, {
         "synthetic-stale-request",
-        stale_version_target,
+        unchanged_source_state,
         9002,
         false
     });
-    expect(!stale_version.accepted && stale_version.waiting &&
-           stale_version.code == "observation_stale_version",
-           "A non-increasing state version was not rejected.");
+    expect(unchanged_version.accepted && unchanged_version.waiting &&
+           unchanged_version.code == "source_state",
+           "An unchanged value version from a newer frame was not accepted.");
 
     stale_clock.set(9010);
     std::atomic<int> observation_ready{0};
@@ -2091,11 +2100,12 @@ void test_overlapping_clicks_and_input_faults() {
 
 void test_click_workflow() {
     test_early_rejection_event_facts();
+    test_current_state_value_version_uses_capture_time();
     test_client_bounds_and_invalid_transition_region();
     test_recovery_requires_original_game_window();
     test_timeout_and_deadline();
     test_recovery_and_authorization();
-    test_recovery_preserves_latest_checked_version();
+    test_recovery_accepts_unchanged_value_version();
     test_recovery_request_ids_cannot_reuse_closed_observations();
     test_click_submission_uses_reinspected_window_identity();
     test_pending_rejects_empty_state_id_until_complete_frame();
