@@ -33,7 +33,7 @@ WGC capability probe:
 
 This command only queries whether Windows supports WGC. It does not bind a game window, create a capture session, or collect images.
 
-Latest local verification: the Release x64 build and 127 offline checks passed, with independent parsing of 10 synthetic archives; the game was not operated. In the current tool execution environment, `--check-backend` returns `wgc_hresult` / `0x80070005`, before a capture session is created. It has not been confirmed whether a normal desktop environment is similarly restricted, nor has it been proven that the new backend successfully captures the game; real testing must take place in a separate test conversation.
+Latest local verification: the Release x64 build and 351 offline checks passed, with independent parsing of 10 synthetic archives; the game was not operated. In the current tool execution environment, `--check-backend` returns `wgc_hresult` / `0x80070005`, before a capture session is created. It has not been confirmed whether a normal desktop environment is similarly restricted, nor has it been proven that the new backend successfully captures the game; real testing must take place in a separate test conversation.
 
 ## Single capture
 
