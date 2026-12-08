@@ -284,6 +284,7 @@ int run_recognition_tests() {
         synthetic.funds.status="recognized"; synthetic.funds.value=4;
         synthetic.funds.confidence=.99; synthetic.funds.reason="synthetic_fixture"; synthetic.funds.raw_text="4";
         synthetic.funds.model_sha256=std::string(64,'a'); synthetic.funds.dictionary_sha256=std::string(64,'b');
+        synthetic.round={"recognized",12,.98,"synthetic_fixture","12",std::string(64,'1'),std::string(64,'2')};
         synthetic.stage={"recognized","combat",.99,"synthetic_fixture","0/3",std::string(64,'a'),std::string(64,'b')};
         synthetic.remaining_time={"recognized",47,.99,"synthetic_fixture","47",std::string(64,'c'),std::string(64,'d')};
         const auto record_file=save_state_record(synthetic,root / L"states");
@@ -296,11 +297,19 @@ int run_recognition_tests() {
             throw Error("test_failed","Saved state lost historical value/source/provenance");
         if(state.stage.value!="combat" || state.remaining_time.value!=47 || state.remaining_time.model_sha256!=std::string(64,'c'))
             throw Error("test_failed","State lost independent stage/time provenance");
+        if(state.round.status!="recognized" || state.round.value!=12 || state.round.confidence!=synthetic.round.confidence ||
+           state.round.reason!=synthetic.round.reason || state.round.raw_text!=synthetic.round.raw_text ||
+           state.round.model_sha256!=synthetic.round.model_sha256 || state.round.dictionary_sha256!=synthetic.round.dictionary_sha256)
+            throw Error("test_failed","State lost recognized round or its provenance");
         std::cout << "state: recognized value reloads as historical with source passed\n";
         const auto unknown_file=save_state_record(observation,root / L"states");
-        if(unknown_file==record_file || load_state_record(unknown_file).funds.value ||
-           load_state_record(unknown_file).funds.status!="unknown" || load_state_record(record_file).funds.value!=4)
+        const auto unknown_state=load_state_record(unknown_file);
+        if(unknown_file==record_file || unknown_state.funds.value ||
+           unknown_state.funds.status!="unknown" || load_state_record(record_file).funds.value!=4)
             throw Error("test_failed","Unknown snapshot overwrote history or became zero/known");
+        if(unknown_state.round.status!="unknown" || unknown_state.round.value ||
+           state_record_json(unknown_state).find("\"round\":{\"status\":\"unknown\",\"value\":null")==std::string::npos)
+            throw Error("test_failed","Unknown round did not round-trip as null");
         fs::rename(saved.directory,saved.directory.wstring()+L"-moved");
         if(load_state_record(record_file).source_metadata_json!=loaded.metadata_json)
             throw Error("test_failed","Reload incorrectly depends on original archive presence");
@@ -363,6 +372,9 @@ int run_recognition_tests() {
         std::cout << "state: classifier provenance validation passed\n";
         bad_state("\"schema_version\":3","\"schema_version\":1","state_version");
         bad_state("\"schema_version\":3","\"schema_version\":99","state_version");
+        bad_state("\"round\":","\"missing_round\":","state_invalid");
+        for(const auto* value : {"0","100","1.5","null"})
+            bad_state("\"value\":12",std::string("\"value\":")+value,"state_invalid");
         bad_state("\"stage\":","\"missing_stage\":","state_invalid");
         bad_state("\"remaining_time\":","\"missing_remaining_time\":","state_invalid");
         bad_state("\"remaining_time_unit\":\"seconds\"","\"remaining_time_unit\":\"minutes\"","state_invalid");
@@ -383,10 +395,18 @@ int run_recognition_tests() {
         state_error("state_missing",[&]{load_state_record(root/L"absent-state.json");});
         auto inconsistent=synthetic;inconsistent.funds.status="unknown";
         state_error("state_invalid",[&]{save_state_record(inconsistent,root/L"invalid-state-output");});
+        auto outside_ordinary=observation;
+        outside_ordinary.category="out_of_game";
+        outside_ordinary.runtime_version=synthetic.runtime_version;
+        outside_ordinary.model_sha256=synthetic.model_sha256;
+        outside_ordinary.dictionary_sha256=synthetic.dictionary_sha256;
+        outside_ordinary.round=synthetic.round;
+        state_error("state_invalid",[&]{save_state_record(outside_ordinary,root/L"invalid-state-output");});
         if(fs::exists(root/L"invalid-state-output"))throw Error("test_failed","Invalid state was published");
         if(load_state_record(record_file).funds.value!=4 || load_capture_archive(saved.directory).capture.frame.rgb!=c.frame.rgb)
             throw Error("test_failed","Snapshots changed previous state or raw archive");
         std::cout << "state: unknown/null immutable history, moved archive and corrupt/missing/version/resource rejection passed\n";
+        std::cout << "state: recognized and unknown round roundtrip, range, and category validation passed\n";
         // Optional real-development fixture: paths supplied explicitly, never a heldout manifest.
         wchar_t sample[32768]{}, maa[32768]{};
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_DECOUPLING",sample,32768)) {

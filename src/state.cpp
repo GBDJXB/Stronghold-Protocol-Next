@@ -87,6 +87,13 @@ void validate(const StateRecord& r) {
     } else if(!r.special_view.empty()) invalid("special_view");
     if(r.recognizer_version.empty()||r.reason.empty()) invalid("recognizer/reason");
     if(r.category!="unknown" && (r.model_sha256.empty()||r.dictionary_sha256.empty()||r.runtime_version.empty())) invalid("classifier provenance");
+    const auto& round=r.round;
+    digest(round.model_sha256); digest(round.dictionary_sha256);
+    if(!std::isfinite(round.confidence)||round.confidence<0||round.confidence>1||round.reason.empty()) invalid("round.confidence/reason");
+    if(round.status=="recognized") {
+        if(!round.value||*round.value<1||*round.value>99||round.model_sha256.empty()||round.dictionary_sha256.empty()||
+           r.runtime_version.empty()||r.category!="ordinary_in_game") invalid("round.recognized");
+    } else if(round.status!="unknown"||round.value) invalid("round.status/value");
     digest(r.model_sha256); digest(r.dictionary_sha256); digest(r.funds.model_sha256); digest(r.funds.dictionary_sha256);
     const auto& timer=r.remaining_time;
     digest(timer.model_sha256); digest(timer.dictionary_sha256);digest(r.stage.model_sha256);digest(r.stage.dictionary_sha256);
@@ -130,6 +137,7 @@ std::string serialize(const StateRecord& r) {
         "},\"category\":"+quote_json(r.category)+",\"special_view\":"+quote_json(r.special_view)+",\"reason\":"+quote_json(r.reason)+
         ",\"recognizer_version\":"+quote_json(r.recognizer_version)+",\"runtime_version\":"+quote_json(r.runtime_version)+
         ",\"model_sha256\":"+quote_json(r.model_sha256)+",\"dictionary_sha256\":"+quote_json(r.dictionary_sha256);
+    s+=",\"round\":"+extra(r.round,r.round.value?std::to_string(*r.round.value):"null");
     s+=",\"funds\":"+extra(r.funds,r.funds.value?std::to_string(*r.funds.value):"null");
     s+=",\"stage\":"+extra(r.stage,r.stage.value?quote_json(*r.stage.value):"null")+",\"remaining_time_unit\":\"seconds\",\"remaining_time\":"+extra(r.remaining_time,r.remaining_time.value?std::to_string(*r.remaining_time.value):"null")+",\"evidence\":[";
     for(size_t i=0;i<r.evidence.size();++i) {if(i)s+=',';s+=quote_json(r.evidence[i]);} return s+"]}";
@@ -157,6 +165,12 @@ StateRecord parse(const std::string& content) {
             if(!field.HasKey(L"value")) invalid(key);
             return field;
         };
+        auto round=read_observation("round",r.round);
+        if(round.GetNamedValue(L"value").ValueType()!=JsonValueType::Null) {
+            const auto n=number(round,"value");
+            if(std::trunc(n)!=n||n<1||n>99) invalid("round.value");
+            r.round.value=static_cast<int>(n);
+        }
         auto f=read_observation("funds",r.funds);
         auto v=f.GetNamedValue(L"value");
         if(v.ValueType()!=JsonValueType::Null) {
@@ -186,6 +200,7 @@ fs::path save_state_record(const Analysis& a,const fs::path& output) {
         r.source=WgcRecordSource{a.source.id,capture.requested_at,capture.completed_at,directory};
     }
     r.category=a.category;r.special_view=a.special_view;r.reason=a.reason;r.recognizer_version=a.recognizer_version;r.runtime_version=a.runtime_version;r.model_sha256=a.model_sha256;r.dictionary_sha256=a.dictionary_sha256;r.evidence=a.evidence;r.funds=a.funds;r.stage=a.stage;r.remaining_time=a.remaining_time;
+    r.round=a.round;
     // Reuse the public-load validation contract before any filesystem mutation.
     const auto content=serialize(r);if(content.size()>record_limit) throw Error("state_resource_limit","State exceeds size limit");parse(content);
     std::error_code ec;fs::create_directories(output,ec);if(ec) throw Error("state_io","Cannot create state output directory");

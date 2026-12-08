@@ -18,7 +18,7 @@ struct StateRecord {
     std::string source_metadata_json;
     std::string category, special_view, reason, recognizer_version, runtime_version, model_sha256, dictionary_sha256;
     std::vector<std::string> evidence;
-    NumericObservation funds, remaining_time;
+    NumericObservation round, funds, remaining_time;
     StageObservation stage;
 };
 fs::path save_state_record(const Analysis& analysis, const fs::path& output);

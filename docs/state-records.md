@@ -21,8 +21,8 @@
 | `wgc_record` | `frame_id`、`directory`、`request_start`、`request_end`。帧 ID 和请求起止时间须与 WGC schema 2 元数据一致，同时检查 `raw.png` 路径、QPC 时钟与单位、窗口身份。请求时间是 UTC 墙钟时间，源帧 QPC 时间保留在元数据内。 |
 | `package_frame` | `package_id`、`frame_index`、`captured_at`、`source_time_100ns`、`package_directory`。校验包 ID 格式、帧序号 1–999999、UTC 时间和十进制字符串形式的源时间，并比对 `arkocr-package/2` 元数据内的包 ID、两处帧索引、帧的 `captured_at_utc` 和源时间。 |
 
-`funds`、`stage` 和 `remaining_time` 各自保存 `status`、`value`、`confidence`、`reason`、`raw_text`、模型与字典 SHA256。普通局内才能保存 `recognized`，且需要值、字段模型来源和运行时版本。资金为非负整数，阶段为 `rest`、`combat` 或 `waiting`，剩余时间为 0–999 秒。状态 `unknown` 的值为 JSON `null`。
+`round`、`funds`、`stage` 和 `remaining_time` 各自保存 `status`、`value`、`confidence`、`reason`、`raw_text`、模型与字典 SHA256。普通局内才能保存 `recognized`，且需要值、字段模型来源和运行时版本。记录接受的回合为 1–99 的整数，资金为非负整数，阶段为 `rest`、`combat` 或 `waiting`，剩余时间为 0–999 秒。状态 `unknown` 的值为 JSON `null`。
 
-特殊视角只接受 `covenant_overlay` 和 `role_skill_overlay`。旧的 `information` 和 `result` 返回 `state_invalid`，未知来源类型和字段、来源校验失败也返回 `state_invalid`。Schema 1 和 2 返回 `state_version`。
+特殊视角只接受 `covenant_overlay` 和 `role_skill_overlay`。旧的 `information` 和 `result` 返回 `state_invalid`。未知来源类型、字段校验失败或来源关联不一致也返回 `state_invalid`。Schema 1 和 2 返回 `state_version`。
 
 记录输入须为普通文件且不能是 reparse point。JSON 上限 2 MiB，内嵌元数据上限 1 MiB。保存与重读的时间和额外空间均为 O(记录字节数)。
