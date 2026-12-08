@@ -1,4 +1,5 @@
 # 第三方来源与依赖
+[English](third-party.en.md) | 简体中文
 
 ## 当前采集实现：Windows WGC 与微软示例
 

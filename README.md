@@ -1,4 +1,5 @@
 # Stronghold-Protocol-Next
+[English](README.en.md) | 简体中文
 
 独立的离线静态知识能力支持 [SQLite 构建与只读 SQL 查询](docs/static-knowledge-sqlite.md)，既有 [JSON 静态知识快照](docs/static-knowledge.md) 入口继续保留；与截图、OCR 和局面记录分离。
 
