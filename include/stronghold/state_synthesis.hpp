@@ -1,0 +1,87 @@
+#pragma once
+
+#include "stronghold/screen_rules.hpp"
+
+#include <compare>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace stronghold {
+struct StateRecord;
+
+// Values are comparable only within one capture session.
+struct SourceTime {
+    std::int64_t qpc_100ns = 0;
+    auto operator<=>(const SourceTime&) const = default;
+};
+
+struct Screen {
+    ScreenCategory category = ScreenCategory::Unknown;
+    std::optional<SpecialView> special_view;
+    std::string reason;
+    bool operator==(const Screen&) const = default;
+};
+
+struct FrameObservation {
+    std::string record_id;
+    std::string session;
+    SourceTime captured_at;
+    Screen screen;
+    std::optional<int> round, funds, remaining_seconds;
+    std::optional<Stage> stage;
+};
+
+struct SynthesisPolicy {
+    int round_confirmation_reads = 2;
+    std::int64_t countdown_pair_gap_100ns = 100'000'000;
+    std::int64_t countdown_tolerance_100ns = 15'000'000;
+};
+
+template <class T> struct TrackedField {
+    std::optional<T> value;
+    SourceTime observed_at;
+    std::string supported_by;
+    std::optional<T> candidate;
+    int candidate_reads = 0;
+};
+
+struct Countdown {
+    std::optional<SourceTime> ends_at;
+    SourceTime observed_at;
+    std::string supported_by;
+};
+
+struct SynthesisNote {
+    std::string record_id, reason;
+};
+
+struct SynthesisState {
+    std::uint64_t version = 0;
+    SourceTime as_of;
+    std::string latest_record;
+    Screen screen;
+    int match = 0;
+    TrackedField<int> round, funds;
+    TrackedField<Stage> stage;
+    Countdown combat_end;
+    std::vector<SynthesisNote> notes;
+
+private:
+    struct RoundReadings {
+        TrackedField<int> funds;
+        Countdown countdown_candidate;
+    };
+
+    // Keep withheld readings by the observed round until that round is confirmed.
+    std::map<std::optional<int>, RoundReadings> round_readings;
+    friend SynthesisState step(SynthesisState, const FrameObservation&, const SynthesisPolicy&);
+};
+
+std::optional<FrameObservation> admit(const StateRecord&);
+// The caller supplies observations from a single session.
+SynthesisState step(SynthesisState, const FrameObservation&, const SynthesisPolicy&);
+std::optional<int> remaining_seconds(const SynthesisState&, SourceTime now);
+}

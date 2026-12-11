@@ -1,5 +1,6 @@
 #include "stronghold/recognition.hpp"
 #include "stronghold/analysis.hpp"
+#include "stronghold/observation.hpp"
 #include "stronghold/state.hpp"
 #include <cstdlib>
 #include <array>
@@ -72,9 +73,10 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
     };
     if(first.id!=package_id+"/000001"||second.id!=package_id+"/000002"||!near_color(first.capture.frame,first_color)||
        !near_color(second.capture.frame,second_color)||first.capture.frame.source_time_100ns!=247599596817LL||
-       second.capture.frame.source_time_100ns!=247599796817LL||first.format!=ArchiveFormat::ArkocrFrame||
-       second.format!=ArchiveFormat::ArkocrFrame)
-        throw Error("test_failed","Arkocr frames lost identity, RGB, size, timestamp, or format");
+       second.capture.frame.source_time_100ns!=247599796817LL||!first.package_frame||!second.package_frame||
+       first.package_frame->package_id!=package_id||second.package_frame->package_id!=package_id||
+       first.package_frame->index!=1||second.package_frame->index!=2)
+        throw Error("test_failed","Arkocr frames lost identity, RGB, size, or timestamp");
     auto check_metadata=[&](const LoadedCapture& loaded,int index,const std::string& expected_frame) {
         const auto metadata=winrt::Windows::Data::Json::JsonObject::Parse(winrt::hstring(wide(loaded.metadata_json)));
         const auto expected="{\"source_format\":\"arkocr-package/2\",\"frame_index\":"+std::to_string(index)+
@@ -120,7 +122,8 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
     write_text(package/L"manifest.json",unsupported_format);
     arkocr_error("archive_version",[&]{load_arkocr_frame(package,1);});
     std::cout << "recognition: arkocr unsupported manifest format rejection passed\n";
-    auto arkocr_analysis=analyze_capture(first,{});
+    OcrModels models({});
+    auto arkocr_analysis=analyze_capture(first,models);
     if(arkocr_analysis.reason!="unsupported_dimensions"||arkocr_analysis.source.id!=first.id||
        arkocr_analysis.source.metadata_json!=first.metadata_json||arkocr_analysis.source.capture.frame.rgb!=first.capture.frame.rgb)
         throw Error("test_failed","Unsupported arkocr dimensions lost analysis provenance");
@@ -128,23 +131,45 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
     for(const auto [width,height] : {std::pair{1280,720},std::pair{1360,768},std::pair{1280,800},std::pair{1280,960},
                                      std::pair{1024,768},std::pair{1439,1080},std::pair{2560,1080},std::pair{2560,1343}}) {
         auto sized=first; sized.capture.frame={width,height,std::vector<std::uint8_t>(static_cast<size_t>(width)*height*3)};
-        if(analyze_capture(sized,{}).reason!="unsupported_dimensions") throw Error("test_failed","Unsupported window size was analyzed");
+        if(analyze_capture(sized,models).reason!="unsupported_dimensions") throw Error("test_failed","Unsupported window size was analyzed");
     }
     for(const auto [width,height] : {std::pair{1440,1080},std::pair{1600,900},std::pair{1600,1200},std::pair{1920,1080},
                                      std::pair{2048,1080},std::pair{2558,1343},std::pair{3840,2160}}) {
         auto sized=first; sized.capture.frame={width,height,std::vector<std::uint8_t>(static_cast<size_t>(width)*height*3)};
         // Without an MAA root, passing the size gate surfaces as the model error.
-        arkocr_error("recognition_model",[&]{analyze_capture(sized,{});});
+        arkocr_error("recognition_model",[&]{analyze_capture(sized,models);});
     }
     std::cout << "recognition: window sizes below UI scale 0.75 or outside 4:3-2558x1343 rejected passed\n";
-    const auto output=root/L"arkocr-state-must-not-exist";
-    arkocr_error("state_source_unsupported",[&]{save_state_record(arkocr_analysis,output);});
-    if(fs::exists(output)) throw Error("test_failed","Unsupported arkocr state created output files");
-    std::cout << "recognition: arkocr state persistence rejected before filesystem writes passed\n";
+    const auto output=root/L"arkocr-states";
+    const auto state=load_state_record(save_state_record(arkocr_analysis,output));
+    const auto& source=std::get<PackageFrameSource>(state.source);
+    if(source.package_id!=package_id||source.frame_index!=1||source.captured_at!=first.capture.requested_at||
+       source.source_time_100ns!=first.capture.frame.source_time_100ns||source.package_directory!=fs::absolute(package)||
+       state.source_metadata_json!=first.metadata_json)
+        throw Error("test_failed","Package state lost frame linkage or metadata");
+    const auto original=state_record_json(state);
+    const auto corrupt=output/L"corrupt.json";
+    auto bad_package_state=[&](const std::string& from,const std::string& to,const char* code="state_invalid") {
+        auto content=original;
+        const auto pos=content.find(from);
+        if(pos==std::string::npos) throw Error("test_failed","Package state corruption fixture missing");
+        content.replace(pos,from.size(),to);
+        write_text(corrupt,content);
+        arkocr_error(code,[&]{load_state_record(corrupt);});
+    };
+    bad_package_state("\"frame_index\":1","\"frame_index\":2");
+    bad_package_state(package_id,"arkocr-20261205T094254Z-aaaaaaaaaaaa");
+    bad_package_state(source.captured_at,"2026-12-05T09:42:50.261Z");
+    bad_package_state("\"source_time_100ns\":\"247599596817\"","\"source_time_100ns\":\"247599596818\"");
+    bad_package_state("\"kind\":\"package_frame\"","\"kind\":\"unknown\"");
+    bad_package_state("\"schema_version\":3","\"schema_version\":2","state_version");
+    std::cout << "state: arkocr package frame roundtrip, linkage, kind, and version passed\n";
 }
 }
+void run_screen_rules_tests();
 int run_recognition_tests() {
     try {
+        run_screen_rules_tests();
         {
             Frame source; source.width=1920; source.height=1200;
             source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
@@ -240,13 +265,14 @@ int run_recognition_tests() {
         c.frame.source_time_100ns = 1;
         const auto saved = save_capture(c, root);
         const auto loaded = load_capture_archive(saved.directory);
-        if (loaded.id != saved.id || loaded.capture.frame.rgb != c.frame.rgb ||
+        if (loaded.id != saved.id || loaded.package_frame || loaded.capture.frame.rgb != c.frame.rgb ||
             loaded.capture.window.process_created != c.window.process_created || loaded.capture.window.title != c.window.title ||
             loaded.capture.frame.width != 2 || loaded.capture.frame.height != 1 || loaded.capture.frame.source_time_100ns != 1)
             throw Error("test_failed", "Archive did not preserve RGB pixels and source association");
         std::cout << "recognition: RGB archive and provenance passed\n";
         test_arkocr(root,saved.directory / L"raw.png");
-        auto observation = analyze_capture_archive(saved.directory, {});
+        OcrModels empty_models({});
+        auto observation = analyze_capture_archive(saved.directory, empty_models);
         if(observation.category != "unknown" || observation.source.id != saved.id ||
            observation.source.capture.frame.rgb != c.frame.rgb || observation.reason != "unsupported_dimensions")
             throw Error("test_failed", "Unsupported image analysis lost unknown or source association");
@@ -258,21 +284,32 @@ int run_recognition_tests() {
         synthetic.funds.status="recognized"; synthetic.funds.value=4;
         synthetic.funds.confidence=.99; synthetic.funds.reason="synthetic_fixture"; synthetic.funds.raw_text="4";
         synthetic.funds.model_sha256=std::string(64,'a'); synthetic.funds.dictionary_sha256=std::string(64,'b');
+        synthetic.round={"recognized",12,.98,"synthetic_fixture","12",std::string(64,'1'),std::string(64,'2')};
         synthetic.stage={"recognized","combat",.99,"synthetic_fixture","0/3",std::string(64,'a'),std::string(64,'b')};
         synthetic.remaining_time={"recognized",47,.99,"synthetic_fixture","47",std::string(64,'c'),std::string(64,'d')};
         const auto record_file=save_state_record(synthetic,root / L"states");
         const auto state=load_state_record(record_file);
+        const auto& state_source=std::get<WgcRecordSource>(state.source);
         if(state.observation_status!="historical" || state.funds.value!=4 || state.funds.status!="recognized" ||
-           state.frame_id!=saved.id || state.source_metadata_json!=loaded.metadata_json ||
-           state.request_start!=c.requested_at || state.funds.model_sha256!=std::string(64,'a'))
+           state_source.frame_id!=saved.id || state.source_metadata_json!=loaded.metadata_json ||
+           state_source.request_start!=c.requested_at || state_source.request_end!=c.completed_at ||
+           state_source.directory!=fs::absolute(saved.directory) || state.funds.model_sha256!=std::string(64,'a'))
             throw Error("test_failed","Saved state lost historical value/source/provenance");
         if(state.stage.value!="combat" || state.remaining_time.value!=47 || state.remaining_time.model_sha256!=std::string(64,'c'))
             throw Error("test_failed","State lost independent stage/time provenance");
+        if(state.round.status!="recognized" || state.round.value!=12 || state.round.confidence!=synthetic.round.confidence ||
+           state.round.reason!=synthetic.round.reason || state.round.raw_text!=synthetic.round.raw_text ||
+           state.round.model_sha256!=synthetic.round.model_sha256 || state.round.dictionary_sha256!=synthetic.round.dictionary_sha256)
+            throw Error("test_failed","State lost recognized round or its provenance");
         std::cout << "state: recognized value reloads as historical with source passed\n";
         const auto unknown_file=save_state_record(observation,root / L"states");
-        if(unknown_file==record_file || load_state_record(unknown_file).funds.value ||
-           load_state_record(unknown_file).funds.status!="unknown" || load_state_record(record_file).funds.value!=4)
+        const auto unknown_state=load_state_record(unknown_file);
+        if(unknown_file==record_file || unknown_state.funds.value ||
+           unknown_state.funds.status!="unknown" || load_state_record(record_file).funds.value!=4)
             throw Error("test_failed","Unknown snapshot overwrote history or became zero/known");
+        if(unknown_state.round.status!="unknown" || unknown_state.round.value ||
+           state_record_json(unknown_state).find("\"round\":{\"status\":\"unknown\",\"value\":null")==std::string::npos)
+            throw Error("test_failed","Unknown round did not round-trip as null");
         fs::rename(saved.directory,saved.directory.wstring()+L"-moved");
         if(load_state_record(record_file).source_metadata_json!=loaded.metadata_json)
             throw Error("test_failed","Reload incorrectly depends on original archive presence");
@@ -291,7 +328,7 @@ int run_recognition_tests() {
         };
         for(const auto& category : {"ordinary_in_game", "out_of_game", "special_in_game"}) {
             auto classified=observation;
-            classified.category=category; classified.special_view=classified.category=="special_in_game"?"result":"";
+            classified.category=category; classified.special_view=classified.category=="special_in_game"?"covenant_overlay":"";
             classified.model_sha256=std::string(64,'e'); classified.dictionary_sha256=std::string(64,'f');
             classified.runtime_version="synthetic-runtime";
             const auto complete_file=save_state_record(classified,root/L"classifier-provenance");
@@ -307,12 +344,37 @@ int run_recognition_tests() {
                 state_error("state_invalid",[&]{load_state_record(corrupt);});
             }
         }
+        for(const auto* view : {"covenant_overlay","role_skill_overlay"}) {
+            auto special=observation;
+            special.category="special_in_game";
+            special.special_view=view;
+            special.model_sha256=std::string(64,'e');
+            special.dictionary_sha256=std::string(64,'f');
+            special.runtime_version="synthetic-runtime";
+            const auto historical=load_state_record(save_state_record(special,root/L"special-history"));
+            if(historical.special_view!=view || historical.category!="special_in_game" ||
+               historical.observation_status!="historical")
+                throw Error("test_failed","Special state did not round-trip as historical");
+            if(special.special_view=="covenant_overlay") {
+                const auto valid_special=state_record_json(historical);
+                for(const auto* legacy_view : {"result","information"}) {
+                    auto content=valid_special;
+                    content.replace(content.find(special.special_view),special.special_view.size(),legacy_view);
+                    {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<content;}
+                    state_error("state_invalid",[&]{load_state_record(corrupt);});
+                }
+            }
+        }
         if(fs::exists(root/L"invalid-classifier-output")) throw Error("test_failed","Incomplete classifier state was published");
         const auto unsupported=load_state_record(unknown_file);
         if(!unsupported.model_sha256.empty() || !unsupported.dictionary_sha256.empty() || !unsupported.runtime_version.empty())
             throw Error("test_failed","Unsupported-dimensions fixture unexpectedly has classifier provenance");
         std::cout << "state: classifier provenance validation passed\n";
-        bad_state("\"schema_version\":2","\"schema_version\":99","state_version");
+        bad_state("\"schema_version\":3","\"schema_version\":1","state_version");
+        bad_state("\"schema_version\":3","\"schema_version\":99","state_version");
+        bad_state("\"round\":","\"missing_round\":","state_invalid");
+        for(const auto* value : {"0","100","1.5","null"})
+            bad_state("\"value\":12",std::string("\"value\":")+value,"state_invalid");
         bad_state("\"stage\":","\"missing_stage\":","state_invalid");
         bad_state("\"remaining_time\":","\"missing_remaining_time\":","state_invalid");
         bad_state("\"remaining_time_unit\":\"seconds\"","\"remaining_time_unit\":\"minutes\"","state_invalid");
@@ -333,10 +395,18 @@ int run_recognition_tests() {
         state_error("state_missing",[&]{load_state_record(root/L"absent-state.json");});
         auto inconsistent=synthetic;inconsistent.funds.status="unknown";
         state_error("state_invalid",[&]{save_state_record(inconsistent,root/L"invalid-state-output");});
+        auto outside_ordinary=observation;
+        outside_ordinary.category="out_of_game";
+        outside_ordinary.runtime_version=synthetic.runtime_version;
+        outside_ordinary.model_sha256=synthetic.model_sha256;
+        outside_ordinary.dictionary_sha256=synthetic.dictionary_sha256;
+        outside_ordinary.round=synthetic.round;
+        state_error("state_invalid",[&]{save_state_record(outside_ordinary,root/L"invalid-state-output");});
         if(fs::exists(root/L"invalid-state-output"))throw Error("test_failed","Invalid state was published");
         if(load_state_record(record_file).funds.value!=4 || load_capture_archive(saved.directory).capture.frame.rgb!=c.frame.rgb)
             throw Error("test_failed","Snapshots changed previous state or raw archive");
         std::cout << "state: unknown/null immutable history, moved archive and corrupt/missing/version/resource rejection passed\n";
+        std::cout << "state: recognized and unknown round roundtrip, range, and category validation passed\n";
         // Optional real-development fixture: paths supplied explicitly, never a heldout manifest.
         wchar_t sample[32768]{}, maa[32768]{};
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_DECOUPLING",sample,32768)) {
@@ -351,7 +421,8 @@ int run_recognition_tests() {
             erase(unreadable,970,27,1041,67); // Enemy progress is deliberately unreadable.
             erase(unreadable,1695,50,1835,160); // Timer fails independently.
             const auto archive=save_capture(unreadable,root);
-            const auto observed=analyze_capture_archive(archive.directory,maa);
+            OcrModels models(maa);
+            const auto observed=analyze_capture_archive(archive.directory,models);
             if(observed.category!="ordinary_in_game" || observed.stage.status!="unknown" || observed.stage.value ||
                observed.remaining_time.status!="unknown" || observed.remaining_time.value || observed.funds.value ||
                observed.source.id!=archive.id || observed.source.capture.frame.rgb!=unreadable.frame.rgb)
@@ -359,7 +430,7 @@ int run_recognition_tests() {
             std::cout << "recognition: reviewed stable structure survives unreadable covenant/progress/timer with independent unknown fields passed\n";
             auto reject=[&](Capture capture,const char* description) {
                 const auto saved_variant=save_capture(capture,root);
-                const auto rejected=analyze_capture_archive(saved_variant.directory,maa);
+                const auto rejected=analyze_capture_archive(saved_variant.directory,models);
                 if(rejected.category!="unknown" || rejected.stage.value || rejected.remaining_time.value || rejected.funds.value ||
                    rejected.source.id!=saved_variant.id)
                     throw Error("test_failed",std::string("Inappropriate reviewed layout accepted: ")+description);
@@ -393,6 +464,7 @@ int run_recognition_tests() {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768) ||
                !GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_DIFFICULTY",difficulty,32768))
                 throw Error("test_failed","Loading overlay fixture requires reviewed difficulty and model paths");
+            OcrModels models(maa);
             const auto loading=load_capture_archive(sample);
             auto overlaid=load_capture_archive(difficulty).capture;
             if(loading.capture.frame.width!=1920 || loading.capture.frame.height!=1200 ||
@@ -402,7 +474,7 @@ int run_recognition_tests() {
             for(int y=1088;y<1170;++y) for(int x=1080;x<1450;++x) for(int channel=0;channel<3;++channel)
                 overlaid.frame.rgb[(y*1920+x)*3+channel]=loading.capture.frame.rgb[(y*1920+x)*3+channel];
             const auto archive=save_capture(overlaid,root);
-            const auto rejected=analyze_capture_archive(archive.directory,maa);
+            const auto rejected=analyze_capture_archive(archive.directory,models);
             if(rejected.category!="unknown" || rejected.source.id!=archive.id || rejected.funds.value || rejected.stage.value || rejected.remaining_time.value)
                 throw Error("test_failed","Loading feedback over difficulty was accepted as a known screen");
             std::cout << "recognition: synthetic reviewed loading feedback over difficulty rejected\n";
@@ -412,7 +484,8 @@ int run_recognition_tests() {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768) ||
                !GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_EXPECTED_CATEGORY",expected,64))
                 throw Error("test_failed","Classification fixture requires explicit model root and expected category");
-            const auto classified=analyze_capture_archive(sample,maa);
+            OcrModels models(maa);
+            const auto classified=analyze_capture_archive(sample,models);
             if(classified.category!=utf8(expected) || classified.source.id.empty() ||
                classified.source.directory!=fs::absolute(sample))
                 throw Error("test_failed","Development classification/source contract failed: "+classified.category);
@@ -422,7 +495,8 @@ int run_recognition_tests() {
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_DIFFICULTY",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed", "Development fixture requires STRONGHOLD_MAA_ROOT");
-            auto classified = analyze_capture_archive(fs::path(sample), fs::path(maa));
+            OcrModels models(maa);
+            auto classified = analyze_capture_archive(fs::path(sample), models);
             if(classified.category != "out_of_game" || classified.model_sha256.empty() ||
                classified.source.id.empty())
                 throw Error("test_failed", "Development difficulty screen was not locally recognized with source/model provenance");
@@ -430,48 +504,56 @@ int run_recognition_tests() {
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_REST",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
-            const auto classified=analyze_capture_archive(sample,maa);
+            OcrModels models(maa);
+            const auto classified=analyze_capture_archive(sample,models);
             if(classified.category!="ordinary_in_game") throw Error("test_failed","Stable development rest was not recognized");
             std::cout << "recognition: stable development rest passed\n";
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_COMBAT",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
-            const auto classified=analyze_capture_archive(sample,maa);
+            OcrModels models(maa);
+            const auto classified=analyze_capture_archive(sample,models);
             if(classified.category!="ordinary_in_game" || classified.funds.status!="unknown" || classified.funds.value) throw Error("test_failed","Combat cost was confused with funds or combat not recognized");
             std::cout << "recognition: stable development combat passed\n";
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_SPECIAL",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
+            OcrModels models(maa);
             wchar_t previous_path[32768]{};
             fs::path previous_file;
             std::string previous_frame;
             if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_FUNDS_FOUR",previous_path,32768)) {
-                const auto previous=analyze_capture_archive(previous_path,maa);
+                const auto previous=analyze_capture_archive(previous_path,models);
                 if(previous.funds.value!=4) throw Error("test_failed","Previous development funds4 fixture unreadable");
                 previous_frame=previous.source.id;
                 previous_file=save_state_record(previous,root/L"special-history");
             }
-            const auto special=analyze_capture_archive(sample,maa);
+            const auto special=analyze_capture_archive(sample,models);
             if(special.category!="special_in_game" || special.funds.status!="unknown" || special.funds.value || special.stage.status!="unknown" || special.stage.value || special.remaining_time.status!="unknown" || special.remaining_time.value || special.source.id.empty())
                 throw Error("test_failed","Supported development special view was not recognized with unknown ordinary fields and own source");
-            if(special.special_view!="information" && special.special_view!="result")
+            if(special.special_view!="covenant_overlay" &&
+               special.special_view!="role_skill_overlay")
                 throw Error("test_failed","Special subtype missing");
             const auto special_file=save_state_record(special,root/L"special-history");
             const auto historical=load_state_record(special_file);
+            const auto& historical_frame=std::get<WgcRecordSource>(historical.source).frame_id;
+            const auto original=load_state_record(record_file);
             if(historical.category!="special_in_game" || historical.special_view!=special.special_view ||
-               historical.frame_id!=special.source.id || historical.funds.value || historical.stage.value || historical.stage.status!="unknown" || historical.remaining_time.value || historical.remaining_time.status!="unknown" || historical.observation_status!="historical" ||
-               load_state_record(record_file).funds.value!=4 || load_state_record(record_file).frame_id!=saved.id)
+               historical_frame!=special.source.id || historical.funds.value || historical.stage.value || historical.stage.status!="unknown" || historical.remaining_time.value || historical.remaining_time.status!="unknown" || historical.observation_status!="historical" ||
+               original.funds.value!=4 || std::get<WgcRecordSource>(original.source).frame_id!=saved.id)
                 throw Error("test_failed","Special historical snapshot lost subtype/source or confirmed ordinary fields");
             if(!previous_file.empty()) {
                 const auto previous=load_state_record(previous_file);
-                if(previous.funds.value!=4 || previous.frame_id!=previous_frame || previous.frame_id==historical.frame_id)
+                const auto& frame=std::get<WgcRecordSource>(previous.source).frame_id;
+                if(previous.funds.value!=4 || frame!=previous_frame || frame==historical_frame)
                     throw Error("test_failed","Special view overwrote previous ordinary funds/source");
             }
             std::cout << "recognition: supported development special view passed\n";
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_UNSUPPORTED",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
-            const auto classified=analyze_capture_archive(sample,maa);
+            OcrModels models(maa);
+            const auto classified=analyze_capture_archive(sample,models);
             if(classified.category!="unknown" || classified.funds.status!="unknown" || classified.funds.value ||
                classified.stage.status!="unknown" || classified.stage.value || classified.remaining_time.status!="unknown" ||
                classified.remaining_time.value || classified.source.directory!=fs::absolute(sample) || classified.source.id.empty())
@@ -480,13 +562,15 @@ int run_recognition_tests() {
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_MENU",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
-            const auto classified=analyze_capture_archive(sample,maa);
+            OcrModels models(maa);
+            const auto classified=analyze_capture_archive(sample,models);
             if(classified.category!="out_of_game" || classified.funds.status!="unknown" || classified.funds.value) throw Error("test_failed","Main menu recognized funds or was not recognized");
             std::cout << "recognition: development main menu passed\n";
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_FUNDS_FOUR",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
-            const auto observed=analyze_capture_archive(sample,maa);
+            OcrModels models(maa);
+            const auto observed=analyze_capture_archive(sample,models);
             if(observed.category!="ordinary_in_game" || observed.funds.status!="recognized" ||
                observed.funds.value!=4 || observed.funds.confidence<.95 || observed.source.id.empty() ||
                observed.funds.model_sha256.empty() || observed.funds.dictionary_sha256.empty())
@@ -500,7 +584,7 @@ int run_recognition_tests() {
             for(int y=890;y<936;++y) for(int x=1730;x<1776;++x)
                 for(int channel=0;channel<3;++channel) without_icon.frame.rgb[(y*1920+x)*3+channel]=0;
             const auto iconless=save_capture(without_icon,root);
-            const auto rejected=analyze_capture_archive(iconless.directory,maa);
+            const auto rejected=analyze_capture_archive(iconless.directory,models);
             if(rejected.category!="ordinary_in_game" || rejected.funds.status!="unknown" || rejected.funds.value)
                 throw Error("test_failed","Funds numeral without yellow icon was accepted");
             std::cout << "recognition: synthetic missing funds icon rejected passed\n";
@@ -508,7 +592,7 @@ int run_recognition_tests() {
             for(int y=890;y<936;++y) for(int x=1776;x<1836;++x)
                 for(int channel=0;channel<3;++channel) unreadable.frame.rgb[(y*1920+x)*3+channel]=0;
             const auto blacked=save_capture(unreadable,root);
-            const auto unknown=analyze_capture_archive(blacked.directory,maa);
+            const auto unknown=analyze_capture_archive(blacked.directory,models);
             if(unknown.category!="ordinary_in_game" || unknown.funds.status!="unknown" || unknown.funds.value ||
                unknown.funds.reason!="unreadable_funds" || unknown.source.id!=blacked.id)
                 throw Error("test_failed","Unreadable funds did not remain unknown with its own source");
@@ -519,7 +603,7 @@ int run_recognition_tests() {
                 extended.frame.rgb[offset]=255;extended.frame.rgb[offset+1]=220;extended.frame.rgb[offset+2]=0;
             }
             const auto larger=save_capture(extended,root);
-            const auto bounded=analyze_capture_archive(larger.directory,maa);
+            const auto bounded=analyze_capture_archive(larger.directory,models);
             if(bounded.category!="ordinary_in_game" || bounded.funds.value || bounded.funds.status!="unknown")
                 throw Error("test_failed","Extended funds glyph outside supported crop was accepted");
             std::cout << "recognition: synthetic extended funds layout rejected passed\n";
@@ -529,14 +613,16 @@ int run_recognition_tests() {
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_FUNDS_ZERO",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
-            const auto observed=analyze_capture_archive(sample,maa);
+            OcrModels models(maa);
+            const auto observed=analyze_capture_archive(sample,models);
             if(observed.category!="ordinary_in_game" || observed.funds.status!="recognized" || observed.funds.value!=0)
                 throw Error("test_failed","Valid zero funds confused with unknown");
             std::cout << "recognition: development zero funds passed\n";
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_COMBAT",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
-            const auto observed=analyze_capture_archive(sample,maa);
+            OcrModels models(maa);
+            const auto observed=analyze_capture_archive(sample,models);
             if(observed.category!="ordinary_in_game" || observed.stage.value!="combat" || observed.remaining_time.value!=47 ||
                observed.remaining_time.status!="recognized" || observed.remaining_time.model_sha256.empty() || observed.funds.value)
                 throw Error("test_failed","Combat stage/timer47/funds distinction failed");
@@ -545,7 +631,7 @@ int run_recognition_tests() {
             for(int y=27;y<67;++y) for(int x=970;x<1041;++x) for(int channel=0;channel<3;++channel)
                 unreadable_progress.frame.rgb[(y*1920+x)*3+channel]=0;
             const auto no_progress_archive=save_capture(unreadable_progress,root);
-            const auto no_progress=analyze_capture_archive(no_progress_archive.directory,maa);
+            const auto no_progress=analyze_capture_archive(no_progress_archive.directory,models);
             if(no_progress.category!="ordinary_in_game" || no_progress.stage.status!="unknown" || no_progress.stage.value ||
                no_progress.stage.reason!="unreadable_enemy_progress" || no_progress.remaining_time.value!=47 ||
                no_progress.funds.value || no_progress.source.id!=no_progress_archive.id)
@@ -555,7 +641,7 @@ int run_recognition_tests() {
             for(int y=50;y<160;++y) for(int x=1695;x<1835;++x)
                 for(int channel=0;channel<3;++channel) unreadable.frame.rgb[(y*1920+x)*3+channel]=0;
             const auto blacked=save_capture(unreadable,root);
-            const auto unknown=analyze_capture_archive(blacked.directory,maa);
+            const auto unknown=analyze_capture_archive(blacked.directory,models);
             if(unknown.category!="ordinary_in_game" || unknown.stage.value!="combat" || unknown.remaining_time.value || unknown.remaining_time.status!="unknown" || unknown.funds.value || unknown.source.id!=blacked.id)
                 throw Error("test_failed","Unreadable timer corrupted independent stage/funds/source");
             const auto historical=load_state_record(save_state_record(unknown,root/L"states"));
@@ -565,14 +651,15 @@ int run_recognition_tests() {
         }
         if(GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_WAITING",sample,32768)) {
             if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
-            const auto observed=analyze_capture_archive(sample,maa);
+            OcrModels models(maa);
+            const auto observed=analyze_capture_archive(sample,models);
             if(observed.category!="ordinary_in_game" || observed.stage.value!="waiting" || observed.remaining_time.value!=28 || observed.funds.value)
                 throw Error("test_failed","Finished waiting frame falsely became ongoing combat");
             std::cout << "recognition: development finished waiting phase passed\n";
             auto no_phase=observed.source.capture;
             for(int y=1109;y<1151;++y) for(int x=817;x<1195;++x)
                 for(int channel=0;channel<3;++channel) no_phase.frame.rgb[(y*1920+x)*3+channel]=0;
-            const auto missing=analyze_capture_archive(save_capture(no_phase,root).directory,maa);
+            const auto missing=analyze_capture_archive(save_capture(no_phase,root).directory,models);
             if(missing.category!="ordinary_in_game" || missing.stage.status!="unknown" || missing.stage.value || missing.remaining_time.value!=28)
                 throw Error("test_failed","Completed progress without phase banner became combat");
             std::cout << "recognition: completed enemy HUD alone does not imply ongoing combat passed\n";

@@ -1,0 +1,198 @@
+#include "stronghold/state_synthesis.hpp"
+#include "stronghold/state.hpp"
+
+#include <initializer_list>
+#include <limits>
+#include <tuple>
+#include <utility>
+
+namespace stronghold {
+namespace {
+constexpr std::int64_t ticks_per_second = 10'000'000;
+
+template <class Enum> std::optional<Enum> parse_enum(const std::string& text,
+                                                   std::initializer_list<Enum> options) {
+    for (const auto option : options) {
+        if (text == name(option)) return option;
+    }
+    return std::nullopt;
+}
+
+// The unsigned difference is exact even if the two signed times straddle zero.
+std::uint64_t elapsed(SourceTime newer, SourceTime older) {
+    return static_cast<std::uint64_t>(newer.qpc_100ns) - static_cast<std::uint64_t>(older.qpc_100ns);
+}
+
+bool within(SourceTime first, SourceTime second, std::int64_t tolerance) {
+    if (first < second) std::swap(first, second);
+    return tolerance >= 0 && elapsed(first, second) <= static_cast<std::uint64_t>(tolerance);
+}
+
+template <class T> void publish(TrackedField<T>& field, T value, const FrameObservation& frame) {
+    field.value = value;
+    field.observed_at = frame.captured_at;
+    field.supported_by = frame.record_id;
+}
+
+void add_note(SynthesisState& state, const FrameObservation& frame, const char* reason) {
+    state.notes.push_back({frame.record_id, reason});
+}
+
+// Frames without a round read never interrupt confirmation; only a different read does.
+bool confirm_round(SynthesisState& state, const FrameObservation& frame, const SynthesisPolicy& policy) {
+    if (!frame.round) return false;
+
+    const auto reading = *frame.round;
+    auto& field = state.round;
+    const bool reset = reading == 1 && field.value && *field.value > 1;
+    if (field.value && reading < *field.value && !reset) {
+        field.candidate.reset();
+        field.candidate_reads = 0;
+        add_note(state, frame, "round_decrease");
+        return false;
+    }
+    if (reading == field.value) {
+        field.candidate.reset();
+        field.candidate_reads = 0;
+        publish(field, reading, frame);
+        return false;
+    }
+
+    if (reading == field.candidate) {
+        ++field.candidate_reads;
+    } else {
+        field.candidate = reading;
+        field.candidate_reads = 1;
+    }
+    if (field.candidate_reads < policy.round_confirmation_reads) return false;
+
+    field.candidate.reset();
+    field.candidate_reads = 0;
+    publish(field, reading, frame);
+    return reset;
+}
+
+bool read_countdown(SynthesisState& state, Countdown& candidate, const FrameObservation& frame,
+                    const SynthesisPolicy& policy) {
+    const auto duration = *frame.remaining_seconds * ticks_per_second;
+    if (duration < 0 || frame.captured_at.qpc_100ns > std::numeric_limits<std::int64_t>::max() - duration) {
+        add_note(state, frame, "countdown_end_out_of_range");
+        return false;
+    }
+    const SourceTime ends_at{frame.captured_at.qpc_100ns + duration};
+    const bool confirmed = candidate.ends_at &&
+        within(frame.captured_at, candidate.observed_at, policy.countdown_pair_gap_100ns) &&
+        within(ends_at, *candidate.ends_at, policy.countdown_tolerance_100ns);
+    candidate = {ends_at, frame.captured_at, frame.record_id};
+    return confirmed;
+}
+
+auto published_values(const SynthesisState& state) {
+    return std::tuple{state.match, state.round.value, state.funds.value, state.stage.value, state.combat_end.ends_at};
+}
+}
+
+std::optional<FrameObservation> admit(const StateRecord& record) {
+    const auto time = source_time_100ns(record);
+    if (!time) return std::nullopt;
+
+    FrameObservation frame;
+    frame.record_id = record.id;
+    frame.captured_at = SourceTime{*time};
+    if (const auto* package = std::get_if<PackageFrameSource>(&record.source)) {
+        frame.session = package->package_id;
+    } else {
+        const auto& wgc = std::get<WgcRecordSource>(record.source);
+        auto directory = wgc.directory.lexically_normal();
+        if (!directory.has_filename()) directory = directory.parent_path();
+        frame.session = utf8(directory.parent_path().wstring());
+    }
+
+    frame.screen.category = parse_enum(record.category, {ScreenCategory::Unknown, ScreenCategory::OutOfGame,
+        ScreenCategory::OrdinaryInGame, ScreenCategory::SpecialInGame}).value_or(ScreenCategory::Unknown);
+    frame.screen.reason = record.reason;
+    if (frame.screen.category == ScreenCategory::SpecialInGame) {
+        frame.screen.special_view = parse_enum(record.special_view, {SpecialView::CovenantOverlay, SpecialView::RoleSkillOverlay});
+    }
+    if (frame.screen.category == ScreenCategory::OrdinaryInGame) {
+        if (record.round.status == "recognized") frame.round = record.round.value;
+        if (record.funds.status == "recognized") frame.funds = record.funds.value;
+        if (record.remaining_time.status == "recognized") frame.remaining_seconds = record.remaining_time.value;
+        if (record.stage.status == "recognized" && record.stage.value) {
+            frame.stage = parse_enum(*record.stage.value, {Stage::Rest, Stage::Combat, Stage::Waiting});
+        }
+    }
+    return frame;
+}
+
+SynthesisState step(SynthesisState state, const FrameObservation& frame, const SynthesisPolicy& policy) {
+    if (!state.latest_record.empty() && frame.captured_at <= state.as_of) {
+        add_note(state, frame, "non_increasing_source_time");
+        return state;
+    }
+    const auto previous_values = published_values(state);
+    const auto previous_round = state.round.value;
+    const bool screen_changed = state.screen != frame.screen;
+    state.screen = frame.screen;
+    state.as_of = frame.captured_at;
+    state.latest_record = frame.record_id;
+
+    // The match_settlement boundary belongs here, before non-ordinary frames bypass field updates.
+    if (frame.screen.category == ScreenCategory::OrdinaryInGame) {
+        if (confirm_round(state, frame, policy)) {
+            ++state.match;
+            state.round_readings.clear();
+            state.funds = {};
+            state.stage = {};
+            state.combat_end = {};
+        } else {
+            const auto tag = frame.round ? frame.round : state.round.value;
+            const bool round_changed = state.round.value != previous_round;
+            if (round_changed) {
+                state.round_readings.erase(state.round_readings.begin(), state.round_readings.lower_bound(state.round.value));
+                state.combat_end = {};
+            }
+            if (frame.stage) publish(state.stage, *frame.stage, frame);
+            const bool non_combat_stage = frame.stage && frame.stage != Stage::Combat;
+            if (non_combat_stage) {
+                state.combat_end = {};
+                for (auto& entry : state.round_readings) entry.second.countdown_candidate = {};
+            }
+
+            const bool read_timer = frame.remaining_seconds && !non_combat_stage;
+            if ((frame.funds || read_timer) && tag >= state.round.value) {
+                auto& readings = state.round_readings[tag];
+                if (frame.funds) publish(readings.funds, *frame.funds, frame);
+                if (read_timer && read_countdown(state, readings.countdown_candidate, frame, policy) &&
+                    tag == state.round.value) {
+                    const auto& next = readings.countdown_candidate;
+                    // Whole-second readings jitter; an agreeing reading refreshes evidence, not the end time.
+                    if (state.combat_end.ends_at &&
+                        within(*next.ends_at, *state.combat_end.ends_at, policy.countdown_tolerance_100ns)) {
+                        state.combat_end.observed_at = next.observed_at;
+                        state.combat_end.supported_by = next.supported_by;
+                    } else {
+                        state.combat_end = next;
+                    }
+                }
+            }
+            if (const auto current = state.round_readings.find(state.round.value); current != state.round_readings.end()) {
+                state.funds = current->second.funds;
+            } else {
+                state.funds = {};
+            }
+        }
+    }
+    if (screen_changed || published_values(state) != previous_values) ++state.version;
+    return state;
+}
+
+std::optional<int> remaining_seconds(const SynthesisState& state, SourceTime now) {
+    if (!state.combat_end.ends_at) return std::nullopt;
+    if (*state.combat_end.ends_at <= now) return 0;
+    const auto ticks = elapsed(*state.combat_end.ends_at, now);
+    const auto seconds = ticks / ticks_per_second + (ticks % ticks_per_second != 0);
+    if (seconds > std::numeric_limits<int>::max()) return std::numeric_limits<int>::max();
+    return static_cast<int>(seconds);
+}
+}

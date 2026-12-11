@@ -130,7 +130,7 @@ bool ClickWorkflow::expire_pending_locked(ClickMonotonicTime now) {
 
 void ClickWorkflow::pause_pending_locked(ClickPauseReason reason, const ClickEvent& event) {
     paused_request_id_ = event.request_id;
-    paused_click_ = PausedClick{pending_->target, pending_->last_state_version};
+    paused_click_ = PausedClick{pending_->target};
     closed_observation_ids_.insert(event.request_id);
     pause_event_ = event;
     pending_.reset();
@@ -394,7 +394,6 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
         pending_ = PendingClick{
             event,
             state_ ? state_->network_outcomes : std::vector<TrustedNetworkOutcome>{},
-            state_ ? state_->version : request.state_version,
             event.submitted_at_100ns,
             deadline_at,
             submission.window,
@@ -476,14 +475,6 @@ ClickObservationResult ClickWorkflow::observe_recovering_locked(
             "A newer recovery frame was already processed.", std::move(event),
         };
     }
-    if (observation.state.version <= recovery_->last_state_version) {
-        return {
-            observation.request_id, false, false, false, false, phase_,
-            "recovery_stale_version",
-            "The recovery frame does not carry a newer observed state version.",
-            std::move(event),
-        };
-    }
     if (!observation.bottom_loading && observation.state.id.empty()) {
         return {
             observation.request_id, false, false, false, false, phase_,
@@ -504,7 +495,6 @@ ClickObservationResult ClickWorkflow::observe_recovering_locked(
     }
 
     recovery_->last_capture_time = observation.captured_at_100ns;
-    recovery_->last_state_version = observation.state.version;
     last_observation_capture_100ns_ = observation.captured_at_100ns;
     if (observation.bottom_loading) {
         return {
@@ -579,13 +569,6 @@ ClickObservationResult ClickWorkflow::observe_current_locked(
             "A newer current-state frame was already processed.", {},
         };
     }
-    if (state_ && observation.state.version <= state_->version) {
-        return {
-            observation.request_id, false, false, false, false, phase_,
-            "observation_stale_version",
-            "A current-state update requires a newer state version.", {},
-        };
-    }
     if (observation.bottom_loading) {
         return {
             observation.request_id, false, false, false, false, phase_,
@@ -643,15 +626,6 @@ ClickObservationResult ClickWorkflow::observe_pending_locked(
             "A newer observation was already processed for this pending request.", std::move(event),
         };
     }
-    if (observation.state.version <= pending_->last_state_version) {
-        return {
-            observation.request_id, false, true, false, false, phase_,
-            "observation_stale_version",
-            "The observation state version is not newer than the pending state coordinate.",
-            std::move(event),
-        };
-    }
-
     if (!observation.bottom_loading && observation.state.id.empty()) {
         return {
             observation.request_id, false, true, false, false, phase_,
@@ -672,7 +646,6 @@ ClickObservationResult ClickWorkflow::observe_pending_locked(
     }
 
     pending_->last_capture_time = observation.captured_at_100ns;
-    pending_->last_state_version = observation.state.version;
 
     if (observation.bottom_loading) {
         if (observation.state.id == event.source_state_id) {
@@ -917,7 +890,6 @@ ClickResumeResult ClickWorkflow::resume(
         paused_click_->target,
         recovery_start,
         recovery_start,
-        paused_click_->last_state_version,
     };
     paused_request_id_ = paused_event_request_id;
     phase_ = ClickPhase::recovering;

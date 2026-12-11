@@ -1,12 +1,19 @@
 # 离线画面分析：首版范围
 
-## 当前分类解耦实现（2026-11-16，未提交）
+## 当前画面分类
+
+- 完整信息页返回 `unknown`，原因为 `unsupported_information_page`。验证固定右栏的「敌方领袖」和两行「特训敌人」标签，覆盖左侧列表的各个滚动位置和使用同一右栏的赛前信息确认页。
+- 盟约详情浮层返回 `special_in_game/covenant_overlay`，原因为 `covenant_panel_activation`。先搜索深色标题栏和圆形图标，再验证相对图标位置的激活条。未显示层数的浮层也可以识别。
+- 角色技能浮层返回 `special_in_game/role_skill_overlay`，原因为 `role_skill_panel_heading`。验证角色头像左侧的深色面板和括号内的技能标题。
+- 作战结果返回 `unknown/unsupported_result_overlay`。画面分类先检查覆盖层和拒识条件，再确认普通局内。两个特殊视角的普通字段均为 `unknown/screen_not_supported`。旧版 schema 2 存档中的 `information` 和 `result` 可作为历史结果读回。
+
+## 分类解耦和开发记录（2026-11-16，历史）
 
 新增独立验证已完成：冻结v7在23候选中11正确、11拒识、1误判，I120说明浮层误接受普通局内、I105完整信息底部拒识，本批未通过。见[首次独立结果](ticket02-isolated-v7-validation-20261116.md)；以下“没有新的独立组”为此前开发／历史回归阶段记录。
 
 普通战斗现使用回合／ESC／查看文字、分布式控件及场景最低可见性组合，盟约名称和敌人进度不再作为类别前置；动画和已见覆盖层先行拒识。阶段、时间、资金仍独立表达。设计见[分类解耦](classification-decoupling.md)，实际93张开发／历史回归结果及两张计时误读见[验证报告](classification-decoupling-validation.md)。没有新的独立组，02／03／05均未完整验收。以下首版规则与开发记录作为历史保留，原普通战斗名称门控已由结构证据取代。
 
-## 冻结的保守映射
+## 首版冻结的保守映射（历史）
 
 当前有限实现输出 `ordinary_in_game`、`out_of_game`、`special_in_game`、`unknown`。加载分类尚不支持：安全契约要求真实 loading 返回 unknown。v5新增预留评估中两张加载符合拒识契约，但三张普通战斗被拒识，ticket02仍未通过，见 [最新验证](ticket02-validation-20261115.md)。旧S049/S050误报局外的 [历史报告](state-recognition-validation.md) 不变。返回 unknown 仅计拒识，不计 loading 分类正确。
 
@@ -19,9 +26,9 @@
 
 `analyze-archive --archive <兼容存档目录> --maa-root <可信本地 MAA 安装目录>`。
 
-C++ 入口 `analyze_capture_archive` 返回 Analysis，保留完整 LoadedCapture（frame_id、原目录、RGB、原始 metadata、请求 UTC 与来源 QPC）。输出一律 historical。分类和字段均为历史观察，不产生当前确认值，不发送游戏输入。
+C++ 入口 `analyze_capture_archive` 接收存档目录和 `OcrModels&`，返回 Analysis，保留完整 LoadedCapture（frame_id、原目录、RGB、原始 metadata、请求 UTC 与来源 QPC）。输出一律 historical。分类和字段均为历史观察，不产生当前确认值，不发送游戏输入。
 
-本地神经文本识别读取输入 RGB 的指定文本行，使用外部 MAA 通用 PaddleOCR rec ONNX；模型不包含本项目样本 ID，也不读取标注清单。分类只使用网络输出和固定文本锚点。没有从 manifest 查询预测结果的路径。样本清单仅供独立 runner 对照。
+本地神经文本识别读取输入 RGB 的指定文本行，使用外部 MAA 通用 PaddleOCR rec ONNX；模型不包含本项目样本 ID，也不读取标注清单。分类使用通用 OCR 读数和画面结构观测。没有从 manifest 查询预测结果的路径。样本清单仅供独立 runner 对照。
 
 模型和字典不随项目复制；用户显式指定可信 MAA 根目录。运行时版本和模型 SHA256 随分析记录输出。加载外部 DLL 等同执行该可信安装中的代码；这不是任意来源插件发现机制。
 
@@ -42,7 +49,7 @@ C++ 入口 `analyze_capture_archive` 返回 Analysis，保留完整 LoadedCaptur
 
 初步开发探索使用 Python ONNX Runtime CPU 调用已安装模型，只用于核对神经推理可行性与文本行位置；产品路径为 C++ 调用原生 C API，不引入 Python 运行时。没有训练、fine-tune 或从样本 ID 到标签的查表预测。
 
-## 当前已实现的正例边界
+## 首版正例边界（历史）
 
 - 局外：难度页精确识别「请选择模拟难度」与「开始模拟」（各平均 CTC 字符置信度 ≥0.95）；主菜单同时识别「终端」（≥0.80）和「编队」（≥0.90）。
 - 普通休整：必须同时识别回合标签、休息一下、准备就绪、刷新、收起（各 ≥0.95）；不从单一 HUD 存在下结论。
@@ -76,7 +83,7 @@ Analysis.funds 为 NumericObservation：status（recognized / unknown）、optio
 
 数字识别使用外部 MAA resource/PaddleCharOCR/rec/inference.onnx 和 keys.txt，经同一个原生 ONNX Runtime API24 后端完整 CTC 解码。未限制 logits 到数字子集、未把字母 O 转换为零。通用中文模型实际将 S017 读为0但字符置信度约0.706，低于0.95，故不能用降低阈值通过该例；CharOCR 原生实际为0、0.976443。分类保留通用模型哈希；资金单独保存字符模型和字典哈希，runtime_version 相同。模型仍由用户可信 MAA 安装提供，不复制模型／DLL；第三方许可与复用边界沿用 docs/third-party.md，不能由代码许可推断模型可再分发。
 
-有限布局契约：只支持单个数字，读图 ROI x1776,y890,width44,height46，完整解码必须匹配 [0-9] 且平均字符概率≥0.95。黄色资金图标区域 x1730..1775,y890..935 至少200个候选黄色像素作为语义布局守卫；此外检查 x1772..1899,y890..935 中数字安全框 x1778..1815,y896..930 外是否存在亮金色像素，有则拒识 unsupported_funds_extent，避免窄 ROI 接受明显超出边界的金额片段。该守卫是显式颜色／布局假设，不替代神经识别，不证明任意字体、颜色或多位数截断都能拒识。多位余额尚不支持；当前样本仅验证0和4，不宣称0–9全部数字准确率或任意余额识别。
+（已被「2026-12-07：默认皮肤字段与画面类别契约」取代，以下为历史记录。）有限布局契约：只支持单个数字，读图 ROI x1776,y890,width44,height46，完整解码必须匹配 [0-9] 且平均字符概率≥0.95。黄色资金图标区域 x1730..1775,y890..935 至少200个候选黄色像素作为语义布局守卫；此外检查 x1772..1899,y890..935 中数字安全框 x1778..1815,y896..930 外是否存在亮金色像素，有则拒识 unsupported_funds_extent，避免窄 ROI 接受明显超出边界的金额片段。该守卫是显式颜色／布局假设，不替代神经识别，不证明任意字体、颜色或多位数截断都能拒识。多位余额尚不支持；当前样本仅验证0和4，不宣称0–9全部数字准确率或任意余额识别。
 
 TDD 公开入口：S015资金4先在默认 unknown 时 red，再由原生识别 green；去掉黄色图标的独立临时存档先 red（仍接受4），加入布局守卫后 green；S017零因通用模型置信度不足 red，接入字符模型后 green；在窄 ROI 外添加亮金色笔画先 red（仍接受4），加入范围守卫后 green。黑掉数字区域但保留图标的临时存档仍 ordinary_in_game，字段 unknown/unreadable_funds，不变为零；输出关联该临时存档自身的 frame_id。全部修改通过 public save_capture 生成测试临时存档，不修改原始素材。
 
@@ -87,13 +94,13 @@ TDD 公开入口：S015资金4先在默认 unknown 时 red，再由原生识别 
 
 ## Ticket06：有限特殊画面与状态隔离
 
-本轮冻结映射将 development 信息页与结果覆盖层支持为 special_in_game；其他过渡、开局选择和未支持加载仍目标 unknown。不改写原始人工标注、manifest、分组或 expected_classifier_output=null。评估 runner 的派生政策 `ticket06-information-result-v2` 仅将 candidate_special_in_game 中信息页／战斗结果语义映射为 special_in_game；报告 schema3 包含特殊类别计数。真实类别的 unknown 仍计 rejected；frozen_contract_match 单独表达安全契约，不把拒识充当正确分类。
+（信息页与结果覆盖层部分已被「2026-12-07：默认皮肤字段与画面类别契约」取代：两者现分别返回 `unknown/unsupported_information_page` 和 `unknown/unsupported_result_overlay`。）本轮冻结映射曾将 development 信息页与结果覆盖层支持为 special_in_game；其他过渡、开局选择和未支持加载仍目标 unknown。不改写原始人工标注、manifest、分组或 expected_classifier_output=null。评估 runner 的历史派生政策 `ticket06-information-result-v2` 仅将 candidate_special_in_game 中信息页／战斗结果语义映射为 special_in_game；报告 schema3 包含特殊类别计数。真实类别的 unknown 仍计 rejected；frozen_contract_match 单独表达安全契约，不把拒识充当正确分类。
 
 信息页要求三个独立神经文本精确匹配，平均 CTC 字符概率各≥0.95：核心盟约（108,192,165,49）、附加盟约（108,507,165,48）、敌方领袖（1594,485,160,42）。开发 S016 实际为0.973579、0.999140、0.999504。不是根据地图缩略图判定，也不声称已提取盟约、Boss 或敌人数据。
 
-结果覆盖层要求现有两个区域同时提供证据：作战结束精确匹配、另一行包含完美作战，各≥0.8。S035 实际0.999253与0.997958。任一旧 veto 锚点存在而另一锚点不足时返回 unknown，禁止落入残留普通 HUD 的判定路径。
+本轮历史规则曾要求结果覆盖层的两个区域同时提供证据：作战结束精确匹配、另一行包含完美作战，各≥0.8。S035 实际0.999253与0.997958。任一旧 veto 锚点存在而另一锚点不足时返回 unknown，禁止落入残留普通 HUD 的判定路径。
 
-特殊页在普通字段提取前返回。资金保持 unknown/null，无历史值搬运；每份 Analysis 自带独立 LoadedCapture。`special_view` 在 CLI、StateRecord 和状态 JSON 中保留，非特殊类别须为空，特殊类别只接受 information/result。状态 schema2 显式要求该字段，旧 schema1 明确 state_version 拒绝，不静默补造字段。本轮与 ticket05 属同一未发布 schema2 扩展，最终字段以合并后的契约为准。
+特殊页在普通字段提取前返回。资金保持 unknown/null，无历史值搬运；每份 Analysis 自带独立 LoadedCapture。`special_view` 在 CLI、StateRecord 和状态 JSON 中保留，非特殊类别须为空；新特殊类别只接受 covenant_overlay/role_skill_overlay，状态 schema2 仅为旧记录兼容读取 information/result。状态 schema2 显式要求该字段，旧 schema1 明确 state_version 拒绝，不静默补造字段。本轮与 ticket05 属同一未发布 schema2 扩展，最终字段以合并后的契约为准。
 
 TDD 使用已批准公开 analyze/save/load seam：开发 S016 在分类实现前首先失败；加入三锚点后分类通过。随后同一真实开发信息页保存测试因 state_invalid category 首先失败，加入类别、子类型严格读写后通过。S034/S035 同一公开测试通过；特殊快照重读保持 historical、自身 frame_id 与 unknown 资金，并断言先前资金4的快照及旧 frame_id 不变。默认合成存档/状态异常测试亦通过。环境变量 STRONGHOLD_DEVELOPMENT_SPECIAL 显式选择开发存档，不扫描预留组。
 
@@ -119,3 +126,10 @@ TDD继续使用获准的analyze_capture_archive公开入口。入口、精准战
 复杂度仍为单帧解码O(pixels+metadata+PNG bytes)、固定数量crop预处理及神经推理；新增固定crop增加推理成本，不作实时性能承诺。额外内存沿用单帧RGB和模型session，无跨帧状态。资金、时间数字及stage推断未扩展识别语义，不据新分类结果宣称后续字段验收通过。
 
 本轮26张已复核开发回代：4张局外、9张普通局内、2张完整信息/结果页语义分类正确；11张按保守契约拒识（loading2、special_setup3、transition1、special_in_game说明/选中/暂离5），0误判，26/26冻结契约匹配，0不适当ordinary。此为调参开发回代，不是独立准确率；报告位于实现worktree的build/ticket02-reviewed-development.json。Release和TestRecognition（合成存档/持久化/CLI异常检查）通过；默认系统临时目录曾有rename AccessDenied，改为worktree build/temp执行通过，不改产品实现。新验证由父集成对话冻结后执行，旧验证失败记录不被本次开发回代替代。
+
+## 2026-12-07：默认皮肤字段与画面类别契约
+
+- 识别目标改为默认界面皮肤。资金、剩余时间、回合的读取方式见 [录制器数据包输入](arkocr-input.md)「默认皮肤字段」，验证结果见同文「验证记录（2026-12-07）」。
+- 资金接受一至两位数字；旧的单数字安全框与 `unsupported_funds_extent` 已删除，改为在资金框内缘以内取字形，框外笔画返回 `funds_glyph_outside_interior`。
+- 画面类别按 [状态识别边界](state-recognition-boundaries.md)「游戏状态定义」的 2026-12-04 契约实现：完整信息页返回 `unknown/unsupported_information_page`；盟约详情浮层为 `special_in_game/covenant_overlay`，角色技能浮层为 `special_in_game/role_skill_overlay`；`unsupported_resource_tooltip`、`unsupported_covenant_tooltip` 与 `information` 特殊视角已删除。旧状态记录中的 `information` 视角仍可读回。
+- 作战结束结果浮层不再作为 `result` 特殊视角；其完整、标题或副标题证据均返回 `unknown/unsupported_result_overlay`，旧状态记录中的 `result` 仍可读回。

@@ -1,6 +1,8 @@
 # 普通局内核心字段
 
-只读 `analyze-archive` 入口输出独立的 `stage`、`remaining_time`、`funds`。每个字段有 status、可空 value、confidence、reason、raw_text、模型与字典 SHA256，共同绑定该分析的 frame_id、目录、原始 metadata 与请求时间。`remaining_time_unit` 固定 seconds；保存和重读均为 historical，不继承旧值。CLI 用法见 [历史状态记录](state-records.md)。
+只读 `analyze-archive` 入口输出独立的 `stage`、`remaining_time`、`round`、`funds`。每个字段有 status、可空 value、confidence、reason、raw_text、模型与字典 SHA256，共同绑定该分析的 frame_id、目录、原始 metadata 与请求时间。`remaining_time_unit` 固定 seconds；保存和重读均为 historical，不继承旧值。CLI 用法见 [历史状态记录](state-records.md)。
+
+普通休整和普通战斗均用字符模型读取「回合」右侧的框。识别结果须为一至两位 ASCII 数字，数值在 1–30 之间，置信度至少为 .95。成功时原因为 `round_box_digits`，否则为 `unreadable_round`。回合目前只出现在分析 JSON 中。
 
 支持范围仅为本批 1920×1200 固定 HUD。分类仍作为适用性门控；unknown、局外与不支持画面不提取普通字段。休整阶段由独立的「休息一下」等稳定文本锚点识别；资金失败不影响阶段。休整时间为 unknown/null，原因 no_supported_visible_timer。用户标注说明本次个人模拟休整不限时，但程序没有独立模式认证，不据此输出默认 0 或声称判断所有模式均不限时。
 

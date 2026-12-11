@@ -52,9 +52,14 @@
     <ClCompile Include="$(RepositoryRoot)\src\click.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\recognition.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\analysis.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\observation.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\screen_rules.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\state.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\state_synthesis.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\neural_text.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\recognition_tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\screen_rules_tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\state_synthesis_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\core.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\worker.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\wgc.cpp" />

@@ -18,6 +18,8 @@
 #include <thread>
 
 namespace stronghold {
+void run_state_synthesis_tests();
+
 namespace {
 using test_support::checks;
 using test_support::expect;
@@ -71,6 +73,7 @@ std::string read_text_file(const fs::path& path) {
 }
 
 int run_tests(const fs::path& executable) {
+    run_state_synthesis_tests();
     // All sources below are synthetic. No DPI setup, EnumWindows, controller or screen access.
     const auto artifacts = executable.parent_path() / wide("selftest-" + unique_id()) / L"测试 空格";
     fs::create_directories(artifacts);
