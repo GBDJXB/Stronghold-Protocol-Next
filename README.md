@@ -31,7 +31,7 @@ WGC 支持性探测：
 
 此命令只查询 Windows 是否支持 WGC，不绑定游戏窗口、不创建截图会话，也不采集图像。
 
-最近本地验证：Release x64 构建与 351 项离线检查通过，独立解析 10 份合成归档；未操作游戏。当前工具执行环境的 `--check-backend` 返回 `wgc_hresult` / `0x80070005`，发生在创建采集会话之前。尚未确认普通桌面环境是否同样受限，也未证明新后端已成功捕获游戏；真实测试需在独立测试对话进行。
+最近本地验证：Release x64 构建与 392 项离线检查通过，独立解析 10 份合成归档；未操作游戏。当前工具执行环境的 `--check-backend` 返回 `wgc_hresult` / `0x80070005`，发生在创建采集会话之前。尚未确认普通桌面环境是否同样受限，也未证明新后端已成功捕获游戏；真实测试需在独立测试对话进行。
 
 ## 单次截图
 
@@ -62,7 +62,7 @@ C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold
 
 ## 离线画面分析（有限支持）
 
-`build\x64\Release\stronghold-capture.exe analyze-archive --archive <存档目录> --maa-root <可信 MAA 安装绝对路径>` 使用本地 MAA PaddleOCR 神经模型与 ONNX Runtime，读取兼容原图并输出画面类别、文字证据、原始来源及模型/字典指纹。分析按实测的游戏布局规则（缩放取 min(宽/1920, 高/1080)，控件左/中/右与上/中/下停靠）读取各区域，支持宽高比 4:3 到 2558×1343、UI 缩放不低于 0.75 的画面（如 3840×2160、2560×1440、2048×1080、1920×1200、1920×1080、1600×900、1440×1080），要求游戏内「UI缩放设置」为 100、使用默认界面皮肤，见 [录制器数据包输入与参考布局](docs/arkocr-input.md)。识别规则在 1920×1200 上开发，当前支持其中的主菜单、难度页、普通休整/战斗/战后等待，以及特殊信息页/结果覆盖层（special_in_game，special_view 为 information/result）。加载分类尚不支持；证据不足画面返回 unknown。所有离线结果保持 historical。具体范围、保守映射、错误边界和开发 TDD 记录见 [画面分析](docs/screen-analysis.md)。
+`build\x64\Release\stronghold-capture.exe analyze-archive --archive <存档目录> --maa-root <可信 MAA 安装绝对路径>` 使用本地 MAA PaddleOCR 神经模型与 ONNX Runtime，读取兼容原图并输出画面类别、文字证据、原始来源及模型/字典指纹。分析按实测的游戏布局规则（缩放取 min(宽/1920, 高/1080)，控件左/中/右与上/中/下停靠）读取各区域，支持宽高比 4:3 到 2558×1343、UI 缩放不低于 0.75 的画面（如 3840×2160、2560×1440、2048×1080、1920×1200、1920×1080、1600×900、1440×1080），要求游戏内「UI缩放设置」为 100、使用默认界面皮肤，见 [录制器数据包输入与参考布局](docs/arkocr-input.md)。当前支持主菜单、难度页、普通休整/战斗/战后等待，以及盟约详情浮层和角色技能浮层（special_in_game，special_view 为 covenant_overlay/role_skill_overlay）。普通局内读取回合、资金、阶段和剩余时间。完整信息页和作战结果层返回 unknown，加载分类尚不支持；证据不足画面返回 unknown。所有离线结果保持 historical。具体范围、保守映射、错误边界和开发 TDD 记录见 [画面分析](docs/screen-analysis.md)。
 
 运行时和模型来自显式指定的可信本地安装，项目不重新分发这些文件。局部检查仍为 `pwsh -File scripts/build.ps1 -TestRecognition`；真实开发正例通过文档列出的环境变量显式选入，默认不读取真实 captures。独立样本评估使用 `scripts/evaluate-recognition.ps1`，开发与验证的用途分离，未知拒识不充当 loading 分类成功。
 
@@ -78,8 +78,10 @@ C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold
 
 比较以退出码和 stdout 字节为准。全部一致时返回 0；有变化时返回 1，并逐个列出变化样本及其顶层字段；参数或环境错误时返回 2。`-DatasetDirectory` 是数组参数，`pwsh -File` 无法传入多个值，所以要在 pwsh 会话中用 `&` 调用。
 
-当前未通过完整识别验收：冻结v7对23张新独立候选首次评估，11正确、11拒识、1误判；说明浮层误报普通局内，完整信息底部拒识，见[最新独立评估](docs/ticket02-isolated-v7-validation-20261116.md)。此前[93张开发／历史回归](docs/classification-decoupling-validation.md)及高置信计时误读记录保留。02／03／05仍未完整验收；分类成功不代表字段正确，阶段／时间／资金不会以旧值补齐。
+整体识别验收（#1）尚未通过。最近一次冻结评分（识别器 v10，2026-12-07，两个未参与调参的录制器数据包）中，被接受为普通局内的画面，回合、资金和剩余时间没有误读；画面分类误判 3 帧，其中两帧地形说明浮层被接受为普通战斗，一帧淡出过渡被判为局外。见[验证记录](docs/arkocr-input.md#验证记录2026-12-07)。更早的 v7 独立评估见[该报告](docs/ticket02-isolated-v7-validation-20261116.md)。分类成功不代表字段正确，阶段、时间和资金不会以旧值补齐。
 
-历史状态持久化与重新读取见 [docs/state-records.md](docs/state-records.md)。
+历史状态持久化与重新读取见 [docs/state-records.md](docs/state-records.md)。`analyze-archive` 加 `--state-output <目录>` 保存 schema 3 状态记录；schema 1 和 2 的旧记录不再读取。
 
-离线分类与普通局内字段分析现已提供有限的 1920×1200 支持范围（普通休整/战斗/战后等待、局外菜单/难度页、特殊信息页/结果覆盖层），参见 [核心字段识别](docs/core-field-recognition.md) 和 [历史状态记录](docs/state-records.md)。支持范围及尚未验证事项以对应文档为准。
+`build\x64\Release\stronghold-capture.exe replay-states --records <状态目录>` 读取同一采集会话的状态记录，按来源时间排序后逐帧合成已确认状态，输出 JSON Lines。它只用于离线评估和审计，尚未接入实时采集。规则见 [跨帧状态合成](docs/state-synthesis.md)。
+
+离线分类与普通局内字段分析现已提供有限的支持范围（普通休整/战斗/战后等待、局外菜单/难度页、盟约详情浮层/角色技能浮层），参见 [核心字段识别](docs/core-field-recognition.md) 和 [历史状态记录](docs/state-records.md)。支持范围及尚未验证事项以对应文档为准。
