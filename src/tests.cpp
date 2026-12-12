@@ -274,6 +274,7 @@ int run_tests(const fs::path& executable) {
 
     test_click_workflow();
     test_swipe_workflow();
+    test_native_input();
     for (const auto dimensions : {std::pair{160, 90}, std::pair{120, 90}, std::pair{113, 71}}) {
         const auto source = fixture_window(dimensions.first, dimensions.second);
         auto sample = capture_once(source, "wgc", unchanged,
