@@ -51,6 +51,8 @@
     <ClCompile Include="$(RepositoryRoot)\src\main.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\click.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\swipe.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\native_input.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\native_input_win32.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\recognition.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\analysis.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\observation.cpp" />
