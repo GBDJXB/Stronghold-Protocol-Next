@@ -68,6 +68,7 @@
     <ClCompile Include="$(RepositoryRoot)\src\windows.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\click_tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\swipe_tests.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="$(RepositoryRoot)\include\stronghold\capture.hpp" />

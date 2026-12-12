@@ -16,5 +16,6 @@ Frame frame_from_bgra_rows(std::int32_t width, std::int32_t height, std::span<co
                           std::uint32_t row_pitch, std::int32_t crop_x, std::int32_t crop_y);
 int run_tests(const fs::path& executable);
 void test_click_workflow();
+void test_swipe_workflow();
 void test_worker_supervision(const fs::path& executable);
 }

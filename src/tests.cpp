@@ -273,6 +273,7 @@ int run_tests(const fs::path& executable) {
     expect(admitted == 1, "Concurrent admission allowed more than one capture.");
 
     test_click_workflow();
+    test_swipe_workflow();
     for (const auto dimensions : {std::pair{160, 90}, std::pair{120, 90}, std::pair{113, 71}}) {
         const auto source = fixture_window(dimensions.first, dimensions.second);
         auto sample = capture_once(source, "wgc", unchanged,
