@@ -50,6 +50,7 @@
   <ItemGroup>
     <ClCompile Include="$(RepositoryRoot)\src\main.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\click.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\swipe.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\recognition.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\analysis.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\observation.cpp" />
