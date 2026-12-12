@@ -1,6 +1,6 @@
 # 划动工具初步设计
 
-本文定义首版划动的数据形状、公共接口和执行语义。划动指在目标游戏窗口客户区内按下左键、沿一条直线移动、再释放的单指手势。它建立在[点击工具](click-tool.md)和 [ADR 0001](adr/0001-state-validated-clicks.md) 的已确认状态准入之上；本文未改写的准入、观测、超时、恢复和日志规则一律沿用点击工具。公共类型和 `ClickWorkflow::swipe()` 在 `include/stronghold/click.hpp` 中；当前只实现 workflow 与离线测试，尚无原生输入适配器，不发送游戏输入。领域术语见[词汇表](../GLOSSARY.md)。
+本文定义首版划动的数据形状、公共接口和执行语义。划动指在目标游戏窗口客户区内按下左键、沿一条直线移动、再释放的单指手势。它建立在[点击工具](click-tool.md)和 [ADR 0001](adr/0001-state-validated-clicks.md) 的已确认状态准入之上；本文未改写的准入、观测、超时、恢复和日志规则一律沿用点击工具。公共类型和 `ClickWorkflow::swipe()` 在 `include/stronghold/click.hpp` 中，前台 `SendInput` 适配器在 `include/stronghold/native_input.hpp` 中。两者都只经过离线测试；尚无调用原生适配器的入口，不发送游戏输入。领域术语见[词汇表](../GLOSSARY.md)。
 
 ## 用途与范围
 
@@ -55,7 +55,7 @@ public:
 };
 ```
 
-适配器以返回值而不是异常报告结果：清理路径不能被异常打断，而且「可能已按下」必须与「确定未按下」区分。节拍等待也放在适配器上：原生实现用高分辨率可等待计时器，测试替身推进假时钟，全部时序测试不依赖真实时间。`wait_until` 在急停置位后约 1 ms 内返回 `stopped`，因此停留期间的急停同样及时生效。
+适配器以返回值而不是异常报告结果：清理路径不能被异常打断，而且「可能已按下」必须与「确定未按下」区分。节拍等待也放在适配器上：原生实现用高分辨率可等待计时器 [W5]，测试替身推进假时钟，全部时序测试不依赖真实时间。`wait_until` 在急停置位后约 1 ms 内返回 `stopped`，因此停留期间的急停同样及时生效。
 
 ## 准入
 
@@ -125,10 +125,13 @@ release                                // 非 applied → 锁存 input_fault
 #### 前台 `SendInput`
 
 - 每次调用只插入一个事件，并检查返回的插入数。返回值只表示插入了几条；UIPI 拦截时不单独报告原因 [W1]。返回 0 报告 `not_applied`；调用异常或结果无法判定时报告 `unknown`。
-- 坐标先按正确的 DPI 换算到屏幕，再用 `MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK` 按虚拟桌面原点和尺寸做 64 位归一化，支持负原点 [W2]。不加 `VIRTUALDESK` 时绝对坐标只映射主屏；MAA 的 Seize 方法就是按主屏归一化 [F5]。
-- `press` 之前：要求目标窗口在前台；拒绝左键已处于按下状态或系统交换了左右键的环境；单独把光标移到起点并确认到位，再插入 `LEFTDOWN`。
+- 坐标先按正确的 DPI 换算到屏幕，再用 `MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK` 按虚拟桌面原点和尺寸做 64 位归一化，支持负原点 [W2]。不加 `VIRTUALDESK` 时绝对坐标只映射主屏；MAA 的 Seize 方法就是按主屏归一化 [F5]。虚拟桌面取所有显示器矩形的并集，不用 `GetSystemMetrics(SM_*VIRTUALSCREEN)`：该函数不感知 DPI，per-monitor 线程不应使用 [W3]。每轴取 `ceil(p × 65536 / n)`；文档未规定系统反向换算的取整方式，此式在 `n < 32768` 时对向下取整和四舍五入都回到像素 `p`，实际落点由下述光标核对确认。
+- `press` 之前：要求目标窗口在前台；拒绝左键已处于按下状态或系统交换了左右键的环境；单独把光标移到起点并确认到位（最多 50 ms），再插入 `LEFTDOWN`。等待到位期间窗口、前台或按键状态可能变化，所以到位后重新做上述检查再按下。左键状态用 `GetAsyncKeyState(VK_LBUTTON)`，它读物理按键，交换左右键须另查 `SM_SWAPBUTTON` [W4]。
 - `move` 之前：核对窗口身份、客户区几何、可用性和前台，并确认当前光标与上一次送达位置一致（容差 2 px）。`SendInput` 是异步的，所以这项核对放在下一步之前，而不是插入之后立即读取。任一不符报告 `not_applied`，诊断码为 `window_changed`、`focus_lost` 或 `pointer_conflict`。光标不一致说明用户在划动期间动了鼠标。完整的用户输入避让机制仍按点击工具的约定留待后续设计。
 - `release`：只插入 `LEFTUP`，不带移动标志。
+- 急停：适配器只读急停标志，在每次插入移动或 `LEFTDOWN` 之前和等待光标到位的每一轮读取，置位时报告 `not_applied`（`emergency_stop`）；`LEFTUP` 之前不读，释放照常发送。workflow 的急停检查仍然有效，适配器内的检查缩短复验耗时造成的空档。
+- 点击路径的 `left_down` 若在插入后才报告失败（结果未知），先尽力插入一次 `LEFTUP` 再抛出，满足 `ClickInput` 「抛出时不得保持按下」的契约。
+- 所有 Win32 调用集中在 `src/native_input_win32.cpp` 的 `MouseOs` 实现中；离线测试替换为假实现，不插入真实输入。
 
 #### 合成触控
 
@@ -248,14 +251,18 @@ HUD 的结果不能推出部署或朝向可用。
 **Windows 文档**
 
 - [W1] [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput)：返回成功插入的事件数；被 UIPI 阻止时返回值不指明原因。
-- [W2] [MOUSEINPUT](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-mouseinput)：`MOUSEEVENTF_VIRTUALDESK` 使绝对坐标映射到整个虚拟桌面。
+- [W2] [MOUSEINPUT](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-mouseinput)：`MOUSEEVENTF_VIRTUALDESK` 使绝对坐标映射到整个虚拟桌面。未给出归一化坐标反向换算为像素的公式或取整规则。
+- [W3] [GetSystemMetrics](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getsystemmetrics)：该 API 不感知 DPI，调用线程为 per-monitor DPI aware 时不应使用。
+- [W4] [GetAsyncKeyState](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getasynckeystate)：`VK_LBUTTON` 反映物理左键，不随左右键交换变化；交换状态用 `GetSystemMetrics(SM_SWAPBUTTON)` 查询。
+- [W5] [CreateWaitableTimerExW](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw)：`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` 需要 Windows 10 1803 及以上。
 
 ## 未验证
 
 - 游戏客户端是否接受前台 `SendInput` 的拖动、是否接受后台窗口消息；本项目点击适配器最终采用的输入方法。
 - 合成触控：游戏对 `WM_POINTER` 触控拖动的处理是否与鼠标一致；提权探针下能否注入；进程崩溃后系统是否如 MAA 注释所说约 400 ms 回收触点；锚点窗口是否影响本项目的可见性检查。
 - 各输入方法的步距（`SendInput` 10 ms、合成触控 13 ms）、20 ms 终点停留和线性插值是否足够；HUD 有无惯性。
-- 每步适配器复验的实际开销与急停延迟。
+- 每步适配器复验的实际开销与急停延迟。`move` 每步调用完整的 `inspect_window`，其中遍历窗口 z 序；若耗时接近步距，会触发 `late_step` 中断或使末点送达偏晚，需实测插入时刻。
+- 归一化坐标在混合 DPI、负原点多显示器下的实际落点，以及光标到位的异步延迟。
 - HUD 盟约栏的划动方向、距离、末端判定和 `ViewPositionId` 的组成，需要「HUD 被划动后的画面」样本。
 - 按下前的证据时效：与点击相同，只核对状态版本并复验窗口，不在按下前再取一帧。若实测发现画面能在两帧之间从安全状态切换到危险状态，再增加按下前的画面守卫。
 - 本地 MAA DLL 与上述标签逐行一致；没有运行 MAA，也没有发送任何输入。
