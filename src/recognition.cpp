@@ -217,9 +217,10 @@ LoadedCapture load_arkocr_frame(const fs::path& package_directory,int index) {
     const auto manifest_bytes=read_metadata(loaded.directory / L"manifest.json");
     const auto manifest=parse_metadata(manifest_bytes,"manifest.json");
     try {
-        if(!matches_text(manifest,L"schema",L"arkocr-package/2") ||
-           !matches_text(object(manifest,"capture"),L"format",L"jpeg_q95_444"))
-            throw Error("archive_version","Only arkocr-package/2 with jpeg_q95_444 is supported");
+        const auto schema=matches_text(manifest,L"schema",L"arkocr-package/2") ? "arkocr-package/2" :
+                          matches_text(manifest,L"schema",L"arkocr-package/3") ? "arkocr-package/3" : nullptr;
+        if(!schema || !matches_text(object(manifest,"capture"),L"format",L"jpeg_q95_444"))
+            throw Error("archive_version","Only arkocr-package/2 or /3 with jpeg_q95_444 is supported");
         const auto package_id=text(manifest,"package_id");
         static const std::regex id_pattern(R"(arkocr-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12})");
         if(!std::regex_match(package_id,id_pattern)) invalid("package_id");
@@ -248,7 +249,7 @@ LoadedCapture load_arkocr_frame(const fs::path& package_directory,int index) {
         c.frame.source_time_100ns=static_cast<std::int64_t>(time); c.method="arkocr";
         loaded.id=package_id+"/"+stem;
         loaded.package_frame=PackageFrame{package_id,index};
-        loaded.metadata_json="{\"source_format\":\"arkocr-package/2\",\"frame_index\":"+digits+
+        loaded.metadata_json="{\"source_format\":\""+std::string(schema)+"\",\"frame_index\":"+digits+
             ",\"manifest\":"+one_line_json(manifest_bytes)+",\"frame\":"+one_line_json(frame_bytes)+"}";
     } catch(const winrt::hresult_error&) { throw Error("archive_metadata_invalid","Cannot read typed arkocr metadata"); }
     return loaded;
