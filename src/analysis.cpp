@@ -1,4 +1,5 @@
 #include "stronghold/analysis.hpp"
+#include "stronghold/covenant_bar_detection.hpp"
 #include "stronghold/screen_rules.hpp"
 #include <iterator>
 #include <type_traits>
@@ -40,6 +41,7 @@ Analysis analyze_capture(LoadedCapture source, OcrModels& models) {
             result.category=name(ScreenCategory::OrdinaryInGame);
             result.reason=reason_name(std::is_same_v<Screen,OrdinaryRest> ?
                 OrdinaryReason::RestAnchors : OrdinaryReason::CombatStructure);
+            result.covenant_bar=observe_covenant_bar(frame);
             return parse_fields(screen,observations);
         }
         return std::nullopt;

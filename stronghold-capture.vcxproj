@@ -50,15 +50,21 @@
   <ItemGroup>
     <ClCompile Include="$(RepositoryRoot)\src\main.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\click.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\swipe.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\hud_swipes.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\native_input.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\native_input_win32.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\recognition.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\analysis.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\observation.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\covenant_bar.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\screen_rules.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\state.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\state_synthesis.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\neural_text.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\recognition_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\screen_rules_tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\covenant_bar_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\state_synthesis_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\core.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\worker.cpp" />
@@ -67,10 +73,14 @@
     <ClCompile Include="$(RepositoryRoot)\src\windows.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\click_tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\swipe_tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\hud_swipes_tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\native_input_tests.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="$(RepositoryRoot)\include\stronghold\capture.hpp" />
     <ClInclude Include="$(RepositoryRoot)\include\stronghold\click.hpp" />
+    <ClInclude Include="$(RepositoryRoot)\include\stronghold\hud_swipes.hpp" />
     <ClInclude Include="$(RepositoryRoot)\src\test_support.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

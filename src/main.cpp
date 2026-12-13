@@ -1,6 +1,7 @@
 #include "internal.hpp"
 #include "stronghold/recognition.hpp"
 #include "stronghold/analysis.hpp"
+#include "stronghold/covenant_bar_detection.hpp"
 #include "stronghold/state.hpp"
 #include "stronghold/state_synthesis.hpp"
 namespace stronghold { int run_recognition_tests(); }
@@ -80,6 +81,7 @@ ArchiveOptions parse_archive_options(int argc,wchar_t** argv,bool analyze) {
 std::string json_value(int value) { return std::to_string(value); }
 std::string json_value(Stage value) { return quote_json(name(value)); }
 std::string json_value(SpecialView value) { return quote_json(name(value)); }
+std::string json_value(CovenantBarAlignment value) { return quote_json(name(value)); }
 // Preserve exact tick values when a JSON consumer uses double-precision numbers.
 std::string json_value(SourceTime value) { return quote_json(std::to_string(value.qpc_100ns)); }
 
@@ -117,7 +119,10 @@ void write_replay_frame(const FrameObservation& frame, const SynthesisState& sta
     std::cout << ",\"combat_end\":{\"ends_at\":" << json_optional(countdown.ends_at);
     write_support(countdown.ends_at.has_value(), countdown.observed_at, countdown.supported_by);
     std::cout << ",\"remaining_seconds\":" << json_optional(remaining_seconds(state, frame.captured_at))
-              << "},\"notes\":[";
+              << "},\"view_position\":{\"value\":" << json_optional(state.view_position.value);
+    write_support(state.view_position.value.has_value(), state.view_position.observed_at,
+                  state.view_position.supported_by);
+    std::cout << "},\"notes\":[";
     for (auto i = first_note; i < state.notes.size(); ++i) {
         if (i != first_note) std::cout << ',';
         std::cout << "{\"record_id\":" << quote_json(state.notes[i].record_id)
@@ -257,6 +262,7 @@ int wmain(int argc, wchar_t** argv) {
                 << ",\"dictionary_sha256\":" << quote_json(result.stage.dictionary_sha256)
                 << "},\"remaining_time_unit\":\"seconds\"";
             write_numeric("remaining_time",result.remaining_time);
+            std::cout << ",\"covenant_bar\":" << covenant_bar_json(result.covenant_bar);
             std::cout << ",\"metadata\":" << result.source.metadata_json << "}\n";
             return 0;
         }

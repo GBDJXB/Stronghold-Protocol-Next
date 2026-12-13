@@ -50,6 +50,7 @@ struct FrameObservation {
     Screen screen;                                       // 类别 + 特殊视角，枚举
     std::optional<int> round, funds, remaining_seconds;  // 只有 recognized 才有值
     std::optional<Stage> stage;
+    std::optional<CovenantBarView> covenant_bar;         // 单帧判定出对齐方式时才有值
 };
 std::optional<FrameObservation> admit(const StateRecord&);  // 来源时间为 null 时返回空（无法排序）
 
@@ -75,6 +76,7 @@ struct SynthesisState {
     TrackedField<int> round, funds;
     TrackedField<Stage> stage;
     Countdown combat_end;
+    TrackedField<CovenantBarAlignment> view_position;  // HUD 盟约栏视图位置，只取最新证据
     std::vector<SynthesisNote> notes;  // 被拒绝或可疑的输入及原因，供审计
 };
 SynthesisState step(SynthesisState, const FrameObservation&, const SynthesisPolicy&);
@@ -93,10 +95,11 @@ std::optional<int> remaining_seconds(const SynthesisState&, SourceTime now);  //
 | 资金 | 1 次读出即确认 | 已确认回合变化后作废，直到再次读出 | 读取器已有严格接受规则，实测无误读；1 帧值是真实变化 |
 | 阶段 | 1 次读出即确认，以最新读数为准 | 不按回合作废；新对局时清空 | 阶段直接可见，不等回合确认 |
 | 剩余时间 | 两次读数（间隔不超过 10 s）推出的结束时刻相差不超过 1.5 s。已确认后，与之相差不超过 1.5 s 的新读数只刷新支持帧，不改结束时刻 | 任一帧读到非战斗阶段，或已确认回合变化 | 读数逐秒递减；单帧读数不能证明时钟一致 |
+| 盟约栏视图位置 | 当前帧与上一帧都是普通局内、读出相同的阶段和回合、单帧对齐方式相同，且 `lattice_x` 相差不超过 1 基准像素，才发布；否则发布空 | 每帧重算，不沿用。非普通局内、未读出阶段或回合、或单帧未判定的帧同时清空候选 | 越界和移动中的帧可能单帧恰好对齐（F 帧 28、41），见[划动工具](swipe-tool.md#合成规则) |
 
 规则的共同约束：
 
-- **未知不等于默认值**。unknown 帧、特殊视角和局外画面不会清空字段，只是不更新 `observed_at`。字段变旧由消费者按 `observed_at` 判断，合成层不按时间淘汰（剩余时间除外，它本身就是时间）。
+- **未知不等于默认值**。盟约栏视图位置除外，unknown 帧、特殊视角和局外画面不会清空字段，只是不更新 `observed_at`。字段变旧由消费者按 `observed_at` 判断，合成层不按时间淘汰（剩余时间除外，它本身就是时间）。
 - **只接受递增的来源时间**。来源时间不大于上一帧时，这一帧被拒绝并写入 `notes`。跨会话或跨开机的记录不在同一时钟域，调用方必须一次只送入一个会话的记录。
 - **回合一致性**适用于资金。资金读数只在其所属回合为当前已确认回合时发布。
 

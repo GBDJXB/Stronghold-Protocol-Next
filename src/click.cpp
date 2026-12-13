@@ -33,33 +33,6 @@ ClickResult rejected(ClickEvent event, ClickPhase phase, std::string code,
     };
 }
 
-const ClickTransition* find_transition(
-    const ConfirmedClickState& state, const ClickTransitionId& id) {
-    const auto match = std::find_if(state.transitions.begin(), state.transitions.end(),
-        [&](const ClickTransition& transition) { return transition.id == id; });
-    return match == state.transitions.end() ? nullptr : &*match;
-}
-
-bool valid_region(const ClientRect& region, const Window& window) {
-    return region.left >= 0 && region.top >= 0 &&
-           region.right <= window.width && region.bottom <= window.height &&
-           region.left < region.right && region.top < region.bottom;
-}
-
-bool contains(const ClientRect& region, ClientPoint point) {
-    return point.x >= region.left && point.x < region.right &&
-           point.y >= region.top && point.y < region.bottom;
-}
-
-bool intersects_paid_region(const ConfirmedClickState& state, ClientPoint point) {
-    return std::any_of(state.transitions.begin(), state.transitions.end(),
-        [&](const ClickTransition& transition) {
-            return transition.action == ClickAction::paid &&
-                   transition.source_state == state.id &&
-                   contains(transition.allowed_region, point);
-        });
-}
-
 ClientPoint center(const ClientRect& region) {
     return {
         region.left + (region.right - region.left) / 2,
@@ -101,11 +74,48 @@ ClickRequestId make_recovery_request_id(const ClickRequestId& request_id,
         request_id.value() + "#operator-recovery-" + std::to_string(sequence));
 }
 
-ClickMonotonicTime saturating_add(ClickMonotonicTime lhs, ClickMonotonicTime rhs) {
+} // namespace
+
+ClickMonotonicTime ClickWorkflow::saturating_add(ClickMonotonicTime lhs,
+                                                ClickMonotonicTime rhs) {
     const auto maximum = std::numeric_limits<ClickMonotonicTime>::max();
     return rhs > maximum - lhs ? maximum : lhs + rhs;
 }
-} // namespace
+
+bool ClickWorkflow::valid_region(const ClientRect& region, const Window& window) {
+    return region.left >= 0 && region.top >= 0 &&
+           region.right <= window.width && region.bottom <= window.height &&
+           region.left < region.right && region.top < region.bottom;
+}
+
+bool ClickWorkflow::contains(const ClientRect& region, ClientPoint point) {
+    return point.x >= region.left && point.x < region.right &&
+           point.y >= region.top && point.y < region.bottom;
+}
+
+ClickWorkflow::TransitionMatch ClickWorkflow::find_transition(
+    const ConfirmedClickState& state, const ClickTransitionId& id) {
+    TransitionMatch match;
+    for (const auto& transition : state.transitions) {
+        if (transition.id != id)
+            continue;
+        if (match.click) {
+            match.conflict = true;
+            return match;
+        }
+        match.click = &transition;
+    }
+    for (const auto& transition : state.swipe_transitions) {
+        if (transition.id != id)
+            continue;
+        if (match.click || match.swipe) {
+            match.conflict = true;
+            return match;
+        }
+        match.swipe = &transition;
+    }
+    return match;
+}
 
 ClickWorkflow::ClickWorkflow(ClickInput& input, const std::atomic_bool& emergency_stop,
                              ClickClock& clock)
@@ -124,13 +134,14 @@ bool ClickWorkflow::expire_pending_locked(ClickMonotonicTime now) {
 
     ClickEvent event = pending_->event;
     event.outcome = "observation_timeout";
-    pause_pending_locked(ClickPauseReason::observation_timeout, event);
+    pause_locked(ClickPauseReason::observation_timeout, event, pending_->target);
     return true;
 }
 
-void ClickWorkflow::pause_pending_locked(ClickPauseReason reason, const ClickEvent& event) {
+void ClickWorkflow::pause_locked(ClickPauseReason reason, const ClickEvent& event,
+                                const Window& target) {
     paused_request_id_ = event.request_id;
-    paused_click_ = PausedClick{pending_->target};
+    paused_click_ = PausedClick{target};
     closed_observation_ids_.insert(event.request_id);
     pause_event_ = event;
     pending_.reset();
@@ -142,7 +153,8 @@ bool ClickWorkflow::recoverable_pause_locked(
     const ClickRequestId& expected_request_id) const {
     const bool recoverable_reason =
         pause_reason_ == ClickPauseReason::observation_timeout ||
-        pause_reason_ == ClickPauseReason::unexpected_state;
+        pause_reason_ == ClickPauseReason::unexpected_state ||
+        pause_reason_ == ClickPauseReason::input_interrupted;
     return phase_ == ClickPhase::paused && recoverable_reason && paused_click_ && pause_event_ &&
            pause_event_->request_id == expected_request_id;
 }
@@ -178,6 +190,80 @@ ClickWorkflowStatus ClickWorkflow::status_locked() const {
     return result;
 }
 
+std::optional<Error> ClickWorkflow::validate_input_request_locked(
+    const ClickRequestId& request_id, const Window& target,
+    const ClickStateId& state_id, std::uint64_t state_version) const {
+    if (phase_ == ClickPhase::executing)
+        return Error("click_busy",
+            "Another click is executing; the overlapping request was rejected immediately.");
+    if (faulted_)
+        return Error("click_faulted",
+            "A previous input pair failed to complete; input remains disabled.");
+    if (emergency_stop_.load())
+        return Error("emergency_stop", "Emergency stop blocks all click input.");
+    if (request_id.empty())
+        return Error("request_id_invalid", "A non-empty request ID is required.");
+    if (closed_observation_ids_.contains(request_id))
+        return Error("request_id_invalid",
+            "The request ID was already used by a completed observation.");
+    if (phase_ == ClickPhase::pending_confirmation)
+        return Error("confirmation_pending",
+            "A submitted click is waiting for a later frame to confirm its transition.");
+    if (phase_ == ClickPhase::recovering)
+        return Error("recovery_pending",
+            "Operator recovery must observe a fresh confirmed state before any new click.");
+    if (phase_ == ClickPhase::paused)
+        return Error("workflow_paused",
+            "The workflow is paused and requires its applicable recovery path.");
+    if (!state_)
+        return Error("state_unavailable", "No confirmed state is available.");
+
+    const auto& state = *state_;
+    if (!same_source(state.window, target) || !is_game_window(state.window))
+        return Error("window_mismatch", "The request target does not match the confirmed game window.");
+    try {
+        require_usable(state.window);
+    } catch (const Error& error) {
+        return error;
+    }
+    if (state_id != state.id || state_version != state.version)
+        return Error("state_stale", "The request was based on a superseded confirmed state.");
+    return std::nullopt;
+}
+
+std::variant<Window, Error> ClickWorkflow::inspect_before_input(const Window& target) {
+    if (emergency_stop_.load())
+        return Error("emergency_stop", "Emergency stop became active before input was sent.");
+
+    Window inspected;
+    try {
+        inspected = input_.inspect_target(target);
+    } catch (const Error& error) {
+        return error;
+    } catch (const std::exception& error) {
+        return Error("window_inspection_failed", error.what());
+    } catch (...) {
+        return Error("window_inspection_failed",
+            "The injected target inspection threw a non-standard exception.");
+    }
+    if (!same_source(target, inspected) || !is_game_window(inspected))
+        return Error("window_changed",
+            "The target identity or client geometry changed before input.");
+    if (!inspected.identity_verified || inspected.pid == 0 ||
+        inspected.process_created == 0 || inspected.executable.empty())
+        return Error("window_identity_unverified", "Input requires a verified target process identity.");
+    try {
+        require_usable(inspected);
+    } catch (const Error& error) {
+        return error;
+    }
+    if (emergency_stop_.load())
+        return Error("emergency_stop",
+            "Emergency stop became active during target inspection; input was not sent.");
+
+    return inspected;
+}
+
 ClickResult ClickWorkflow::click(const ClickRequest& request) {
     Window target;
     ClientPoint point;
@@ -191,52 +277,22 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
             result.workflow_event = pause_event_;
             return result;
         }
-        if (phase_ == ClickPhase::executing)
-            return rejected(event, phase_, "click_busy",
-                "Another click is executing; the overlapping request was rejected immediately.");
-        if (faulted_)
-            return rejected(event, phase_, "click_faulted",
-                "A previous input pair failed to complete; input remains disabled.");
-        if (emergency_stop_.load())
-            return rejected(event, phase_, "emergency_stop",
-                "Emergency stop blocks all click input.");
-        if (request.request_id.empty())
-            return rejected(event, phase_, "request_id_invalid",
-                "A non-empty request ID is required.");
-        if (closed_observation_ids_.contains(request.request_id))
-            return rejected(event, phase_, "request_id_invalid",
-                "The request ID was already used by a completed observation.");
-        if (phase_ == ClickPhase::pending_confirmation)
-            return rejected(event, phase_, "confirmation_pending",
-                "A submitted click is waiting for a later frame to confirm its transition.");
-        if (phase_ == ClickPhase::recovering)
-            return rejected(event, phase_, "recovery_pending",
-                "Operator recovery must observe a fresh confirmed state before any new click.");
-        if (phase_ == ClickPhase::paused)
-            return rejected(event, phase_, "workflow_paused",
-                "The workflow is paused and requires its applicable recovery path.");
-        if (!state_)
-            return rejected(event, phase_, "state_unavailable",
-                "No confirmed state is available.");
+        if (const auto error = validate_input_request_locked(
+                request.request_id, request.target, request.state_id, request.state_version))
+            return rejected(event, phase_, error->code, error->what());
 
         const auto& state = *state_;
-        if (!same_source(state.window, request.target) || !is_game_window(state.window))
-            return rejected(event, phase_, "window_mismatch",
-                "The request target does not match the confirmed game window.");
-        try {
-            require_usable(state.window);
-        } catch (const Error& error) {
-            return rejected(event, phase_, error.code, error.what());
-        }
-        if (request.state_id != state.id || request.state_version != state.version)
-            return rejected(event, phase_, "state_stale",
-                "The request was based on a superseded confirmed state.");
-
-        const auto* transition = find_transition(state, request.transition_id);
-        if (!transition) {
+        const auto match = find_transition(state, request.transition_id);
+        if (match.conflict)
+            return rejected(event, phase_, "transition_id_conflict",
+                "The selected transition ID occurs more than once in the confirmed state.");
+        if (match.swipe)
+            return rejected(event, phase_, "transition_requires_swipe",
+                "The selected transition requires a swipe.");
+        const auto* transition = match.click;
+        if (!transition)
             return rejected(event, phase_, "transition_not_allowed",
                 "The selected transition is not allowed from the confirmed state.");
-        }
         event.expected_state_id = transition->target_state;
         event.point = request.client_point;
         if (transition->source_state != state.id)
@@ -254,7 +310,12 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
         if (point.x < 0 || point.y < 0 || point.x >= state.window.width || point.y >= state.window.height)
             return rejected(event, phase_, "coordinate_outside_client",
                 "The requested point is outside the target client area.");
-        if (intersects_paid_region(state, point))
+        if (std::any_of(state.transitions.begin(), state.transitions.end(),
+                [&](const ClickTransition& candidate) {
+                    return candidate.action == ClickAction::paid &&
+                           candidate.source_state == state.id &&
+                           contains(candidate.allowed_region, point);
+                }))
             return rejected(event, phase_, "paid_action_forbidden",
                 "The requested point overlaps a dangerous paid-action region.");
         if (!contains(transition->allowed_region, point))
@@ -265,73 +326,14 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
         phase_ = ClickPhase::executing;
     }
 
-    if (emergency_stop_.load()) {
+    auto inspection = inspect_before_input(target);
+    if (const auto* error = std::get_if<Error>(&inspection)) {
         std::lock_guard lock(mutex_);
         phase_ = ClickPhase::idle;
-        event.admitted = false;
-        event.outcome = "emergency_stop";
-        return {request.request_id, false, false, "emergency_stop",
-            "Emergency stop became active before input was sent.", point, phase_, std::move(event)};
+        return rejected(std::move(event), phase_, error->code, error->what());
     }
 
-    Window inspected;
-    try {
-        inspected = input_.inspect_target(target);
-    } catch (const Error& error) {
-        std::lock_guard lock(mutex_);
-        phase_ = ClickPhase::idle;
-        event.outcome = error.code;
-        return {request.request_id, false, false, error.code, error.what(), point, phase_,
-                std::move(event)};
-    } catch (const std::exception& error) {
-        std::lock_guard lock(mutex_);
-        phase_ = ClickPhase::idle;
-        event.outcome = "window_inspection_failed";
-        return {request.request_id, false, false, "window_inspection_failed", error.what(),
-                point, phase_, std::move(event)};
-    } catch (...) {
-        std::lock_guard lock(mutex_);
-        phase_ = ClickPhase::idle;
-        event.outcome = "window_inspection_failed";
-        return {request.request_id, false, false, "window_inspection_failed",
-                "The injected target inspection threw a non-standard exception.", point, phase_,
-                std::move(event)};
-    }
-    if (!same_source(target, inspected) || !is_game_window(inspected)) {
-        std::lock_guard lock(mutex_);
-        phase_ = ClickPhase::idle;
-        event.outcome = "window_changed";
-        return {request.request_id, false, false, "window_changed",
-                "The target identity or client geometry changed before input.", point, phase_,
-                std::move(event)};
-    }
-    if (!inspected.identity_verified || inspected.pid == 0 ||
-        inspected.process_created == 0 || inspected.executable.empty()) {
-        std::lock_guard lock(mutex_);
-        phase_ = ClickPhase::idle;
-        return rejected(std::move(event), phase_, "window_identity_unverified",
-                        "Input requires a verified target process identity.");
-    }
-    try {
-        require_usable(inspected);
-    } catch (const Error& error) {
-        std::lock_guard lock(mutex_);
-        phase_ = ClickPhase::idle;
-        event.outcome = error.code;
-        return {request.request_id, false, false, error.code, error.what(), point, phase_,
-                std::move(event)};
-    }
-    if (emergency_stop_.load()) {
-        std::lock_guard lock(mutex_);
-        phase_ = ClickPhase::idle;
-        event.admitted = false;
-        event.outcome = "emergency_stop";
-        return {request.request_id, false, false, "emergency_stop",
-                "Emergency stop became active during target inspection; input was not sent.",
-                point, phase_, std::move(event)};
-    }
-
-    const ClickSubmission submission{std::move(inspected), point, request.request_id};
+    const ClickSubmission submission{std::get<Window>(std::move(inspection)), point, request.request_id};
     try {
         input_.left_down(submission);
     } catch (const std::exception& error) {
@@ -397,6 +399,7 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
             event.submitted_at_100ns,
             deadline_at,
             submission.window,
+            std::nullopt,
         };
         phase_ = ClickPhase::pending_confirmation;
         if (stopped_during_input || emergency_stop_.load()) {
@@ -658,7 +661,14 @@ ClickObservationResult ClickWorkflow::observe_pending_locked(
             "The ordinary bottom loading indicator keeps confirmation pending.", std::move(event),
         };
     }
-    if (observation.state.id == event.source_state_id) {
+    const bool source_seen = observation.state.id == event.source_state_id;
+    const auto* shift = pending_->swipe_effect
+        ? std::get_if<ShiftView>(&*pending_->swipe_effect)
+        : nullptr;
+    const auto& view = observation.state.view_position;
+    const bool view_known = view && !view->empty();
+    const bool shift_confirmed = shift && source_seen && view_known && *view == shift->to;
+    if (source_seen && (!shift || !view_known || *view == shift->from)) {
         state_ = observation.state;
         last_observation_capture_100ns_ = observation.captured_at_100ns;
         return {
@@ -667,7 +677,9 @@ ClickObservationResult ClickWorkflow::observe_pending_locked(
             "The original confirmed state keeps confirmation pending.", std::move(event),
         };
     }
-    if (observation.state.id == event.expected_state_id) {
+    if (event.swipe)
+        event.swipe->observed_view = view;
+    if (shift_confirmed || (!shift && observation.state.id == event.expected_state_id)) {
         state_ = observation.state;
         last_observation_capture_100ns_ = observation.captured_at_100ns;
         pending_.reset();
@@ -677,12 +689,13 @@ ClickObservationResult ClickWorkflow::observe_pending_locked(
         event.outcome = "confirmed";
         return {
             observation.request_id, true, false, true, false, phase_,
-            "confirmed", "The expected state was observed; confirmation is complete.",
+            "confirmed", shift_confirmed ? "The expected view position was observed."
+                                         : "The expected state was observed; confirmation is complete.",
             std::move(event),
         };
     }
-    if (has_network_outcome(pending_->network_outcomes, event.source_state_id,
-                            observation.state.id)) {
+    if (!source_seen && has_network_outcome(pending_->network_outcomes, event.source_state_id,
+                                          observation.state.id)) {
         state_ = observation.state;
         last_observation_capture_100ns_ = observation.captured_at_100ns;
         pending_.reset();
@@ -699,7 +712,7 @@ ClickObservationResult ClickWorkflow::observe_pending_locked(
     }
 
     event.outcome = "unexpected_state";
-    pause_pending_locked(ClickPauseReason::unexpected_state, event);
+    pause_locked(ClickPauseReason::unexpected_state, event, pending_->target);
     return {
         observation.request_id, true, false, true, true, phase_,
         "unexpected_state",
@@ -807,8 +820,8 @@ ClickResumeResult ClickWorkflow::resume(
             return {
                 false, phase_, paused_request_id_, {},
                 "workflow_not_paused",
-                "Explicit recovery is available only after an observation timeout or "
-                "unexpected state.",
+                "Explicit recovery requires an observation timeout, unexpected state, "
+                "or interrupted input.",
             };
         }
         if (operator_authorization_id.empty()) {

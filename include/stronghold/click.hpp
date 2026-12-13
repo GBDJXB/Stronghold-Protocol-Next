@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -12,6 +13,7 @@
 #include <string_view>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace stronghold {
@@ -21,6 +23,19 @@ using ClickMonotonicTime = std::uint64_t;
 inline constexpr ClickMonotonicTime kClickObservationInterval100ns = 10'000'000;
 inline constexpr ClickMonotonicTime kClickConfirmationTimeout100ns = 50'000'000;
 
+inline constexpr ClickMonotonicTime k100nsPerMs = 10'000;
+inline constexpr ClickMonotonicTime kSwipeHoldAfterPress100ns = 50 * k100nsPerMs;
+inline constexpr ClickMonotonicTime kSwipeMinTravel100ns = 20 * k100nsPerMs;
+inline constexpr ClickMonotonicTime kSwipeMaxTravel100ns = 500 * k100nsPerMs;
+inline constexpr ClickMonotonicTime kSwipeEndHold100ns = 20 * k100nsPerMs;
+inline constexpr ClickMonotonicTime kSwipeLateBudget100ns = 50 * k100nsPerMs;
+inline constexpr ClickMonotonicTime kSwipeMinStep100ns = 2 * k100nsPerMs;
+inline constexpr ClickMonotonicTime kSwipeMaxStep100ns = 20 * k100nsPerMs;
+inline constexpr std::size_t kSwipeMaxMoves =
+    (kSwipeMaxTravel100ns + kSwipeMinStep100ns - 1) / kSwipeMinStep100ns;
+
+// A swipe reads the clock outside the workflow mutex while other workflow calls read it
+// under the mutex, so now_100ns must be safe to call concurrently and must not block.
 class ClickClock {
 public:
     virtual ~ClickClock() = default;
@@ -38,6 +53,7 @@ struct ClickRequestIdTag;
 struct ClickStateIdTag;
 struct ClickTransitionIdTag;
 struct ClickAuthorizationIdTag;
+struct ViewPositionIdTag;
 
 // Lightweight string IDs with distinct compile-time types. Raw strings may create
 // a domain ID, but one domain ID can never be implicitly assigned to another.
@@ -61,6 +77,7 @@ using ClickRequestId = DomainId<ClickRequestIdTag>;
 using ClickStateId = DomainId<ClickStateIdTag>;
 using ClickTransitionId = DomainId<ClickTransitionIdTag>;
 using ClickAuthorizationId = DomainId<ClickAuthorizationIdTag>;
+using ViewPositionId = DomainId<ViewPositionIdTag>;
 
 struct ClickRequestIdHash {
     std::size_t operator()(const ClickRequestId& id) const noexcept {
@@ -97,12 +114,43 @@ struct TrustedNetworkOutcome {
     ClickStateId observed_state;
 };
 
+struct SwipePath {
+    ClientPoint start;
+    ClientPoint end;
+    ClickMonotonicTime travel_100ns = 2'000'000;
+};
+
+struct EnterState {
+    ClickStateId target_state;
+};
+
+// The state ID stays the source; the view must move from one known position to another.
+struct ShiftView {
+    ViewPositionId from;
+    ViewPositionId to;
+};
+
+using SwipeEffect = std::variant<EnterState, ShiftView>;
+
+// safe_region is where pressing, holding and releasing at any point are all harmless.
+// Transition IDs share one namespace with ConfirmedClickState::transitions.
+struct SwipeTransition {
+    ClickTransitionId id;
+    ClickStateId source_state;
+    ClientRect safe_region;
+    SwipePath path;
+    SwipeEffect effect;
+};
+
 struct ConfirmedClickState {
     ClickStateId id;
     std::uint64_t version = 0;
     Window window;
     std::vector<ClickTransition> transitions;
     std::vector<TrustedNetworkOutcome> network_outcomes;
+    std::vector<SwipeTransition> swipe_transitions;
+    // Empty when the recognizer cannot place the view; never presumed to be either end.
+    std::optional<ViewPositionId> view_position;
 };
 
 struct ClickRequest {
@@ -113,6 +161,25 @@ struct ClickRequest {
     ClickTransitionId transition_id;
     std::optional<ClientPoint> client_point;
 };
+
+struct SwipeRequest {
+    ClickRequestId request_id;
+    Window target;
+    ClickStateId state_id;
+    std::uint64_t state_version = 0;
+    ClickTransitionId transition_id;
+};
+
+struct SwipeStep {
+    // Offset from the applied press.
+    ClickMonotonicTime at_100ns = 0;
+    ClientPoint point;
+};
+
+// Pure and deterministic: linear progress, one step per step_100ns, the last step at
+// hold + travel is exactly path.end. Requires a path and step that passed admission.
+// O(n) time and space with n <= kSwipeMaxMoves.
+std::vector<SwipeStep> plan_swipe(const SwipePath& path, ClickMonotonicTime step_100ns);
 
 struct ClickObservation {
     // The pending request ID during confirmation, the recovery ID while recovering,
@@ -141,6 +208,32 @@ enum class ClickPauseReason {
     observation_timeout,
     unexpected_state,
     input_fault,
+    input_interrupted,
+};
+
+enum class InputOutcome {
+    applied,
+    not_applied, // The adapter knows no event was inserted.
+    unknown,     // An event may have been inserted.
+};
+
+struct InputReport {
+    InputOutcome outcome = InputOutcome::unknown;
+    // Static diagnostic code such as "pointer_conflict" or "window_changed".
+    std::string_view code;
+};
+
+struct SwipeTrace {
+    ClickTransitionId transition_id;
+    std::size_t planned_moves = 0;
+    std::size_t applied_moves = 0;
+    std::size_t skipped_moves = 0;
+    std::optional<ClientPoint> last_applied_point;
+    InputOutcome press = InputOutcome::not_applied;
+    std::optional<InputOutcome> release;
+    std::optional<ViewPositionId> baseline_view;
+    std::optional<ViewPositionId> observed_view;
+    std::string_view interrupt_code;
 };
 
 struct ClickEvent {
@@ -159,6 +252,7 @@ struct ClickEvent {
     std::optional<std::uint64_t> observed_state_version;
     std::optional<ClickMonotonicTime> observed_at_100ns;
     std::string outcome;
+    std::optional<SwipeTrace> swipe;
 };
 
 struct ClickResult {
@@ -172,6 +266,17 @@ struct ClickResult {
     ClickEvent event;
     // Set when this rejected admission first discovers and settles an unrelated
     // pending click's timeout. The attached event keeps the original request ID.
+    std::optional<ClickEvent> workflow_event;
+};
+
+struct SwipeResult {
+    ClickRequestId request_id;
+    bool admitted = false;
+    bool submitted = false;
+    std::string code;
+    std::string message;
+    ClickPhase phase = ClickPhase::idle;
+    ClickEvent event;
     std::optional<ClickEvent> workflow_event;
 };
 
@@ -249,6 +354,41 @@ public:
     virtual void left_up(const ClickSubmission& submission) = 0;
 };
 
+struct SwipeSubmission {
+    // One immutable value is passed to every call of one admitted gesture.
+    const Window window;
+    const ClickRequestId request_id;
+    const SwipeTransition transition;
+    const ClickMonotonicTime step_100ns;
+};
+
+enum class SwipeWait {
+    reached,
+    stopped,
+    failed,
+};
+
+// Native drag sink. Target re-inspection reuses ClickInput::inspect_target. The workflow
+// calls press at most once per admitted request; once press reports applied or unknown it
+// calls release exactly once on every path. move checks identity, geometry and the input
+// method's own preconditions before inserting and reports not_applied when any check fails.
+// release ends the gesture with no movement and performs no target check; it reports
+// applied only once the input method has confirmed the end of the gesture.
+class SwipeInput {
+public:
+    virtual ~SwipeInput() = default;
+    // The move interval this input method needs, for example a value aligned to the
+    // commit cadence of synthetic pointer injection.
+    virtual ClickMonotonicTime step_100ns() const noexcept = 0;
+    virtual InputReport press(const SwipeSubmission& submission) noexcept = 0;
+    virtual InputReport move(const SwipeSubmission& submission, ClientPoint point) noexcept = 0;
+    virtual InputReport release(const SwipeSubmission& submission) noexcept = 0;
+    // Returns reached at or after the deadline (ClickClock domain), or stopped no later
+    // than about 1 ms after stop becomes true.
+    virtual SwipeWait wait_until(ClickMonotonicTime deadline_100ns,
+                                 const std::atomic_bool& stop) noexcept = 0;
+};
+
 // The public click-workflow seam. All request validation and state transitions happen
 // under one mutex; input sink and external operator-authority calls run after release.
 class ClickWorkflow {
@@ -256,8 +396,14 @@ public:
     ClickWorkflow(ClickInput& input, const std::atomic_bool& emergency_stop, ClickClock& clock);
     ClickWorkflow(ClickInput& input, const std::atomic_bool& emergency_stop, ClickClock& clock,
                   ClickResumeAuthority& resume_authority);
+    // Without this overload swipe() returns swipe_unavailable.
+    ClickWorkflow(ClickInput& input, SwipeInput& swipe_input,
+                  const std::atomic_bool& emergency_stop, ClickClock& clock,
+                  ClickResumeAuthority& resume_authority);
 
     ClickResult click(const ClickRequest& request);
+    // Shares admission, the execution claim, confirmation and recovery with click().
+    SwipeResult swipe(const SwipeRequest& request);
     // Current-state observations update the confirmed state only through this path.
     // While pending, original state and ordinary loading keep waiting. The selected
     // transition target confirms. A network result requires an exact
@@ -279,7 +425,16 @@ private:
         ClickMonotonicTime last_capture_time = 0;
         ClickMonotonicTime deadline_at_100ns = 0;
         Window target;
+        std::optional<SwipeEffect> swipe_effect;
     };
+
+    struct TransitionMatch {
+        const ClickTransition* click = nullptr;
+        const SwipeTransition* swipe = nullptr;
+        bool conflict = false;
+    };
+
+    struct SwipeExecution;
 
     struct RecoveryWindow {
         ClickRequestId request_id;
@@ -296,6 +451,7 @@ private:
     const std::atomic_bool& emergency_stop_;
     ClickClock& clock_;
     ClickResumeAuthority* resume_authority_ = nullptr;
+    SwipeInput* swipe_input_ = nullptr;
     mutable std::mutex mutex_;
     std::optional<ConfirmedClickState> state_;
     ClickPhase phase_ = ClickPhase::idle;
@@ -311,8 +467,24 @@ private:
     bool resume_authorization_in_progress_ = false;
     bool faulted_ = false;
 
+    static bool valid_region(const ClientRect& region, const Window& window);
+    static bool contains(const ClientRect& region, ClientPoint point);
+    static ClickMonotonicTime saturating_add(ClickMonotonicTime lhs,
+                                             ClickMonotonicTime rhs);
+    static TransitionMatch find_transition(const ConfirmedClickState& state,
+                                           const ClickTransitionId& id);
+    std::optional<Error> validate_input_request_locked(
+        const ClickRequestId& request_id, const Window& target,
+        const ClickStateId& state_id, std::uint64_t state_version) const;
+    std::variant<Window, Error> inspect_before_input(const Window& target);
+    SwipeExecution execute_swipe(const SwipeSubmission& submission,
+                                 const std::vector<SwipeStep>& plan, SwipeTrace trace);
+    void execute_swipe_moves(const SwipeSubmission& submission,
+                             const std::vector<SwipeStep>& plan, SwipeExecution& execution);
+    SwipeResult settle_swipe_locked(PendingClick pending, SwipeExecution execution);
+
     bool expire_pending_locked(ClickMonotonicTime now);
-    void pause_pending_locked(ClickPauseReason reason, const ClickEvent& event);
+    void pause_locked(ClickPauseReason reason, const ClickEvent& event, const Window& target);
     bool recoverable_pause_locked(const ClickRequestId& expected_request_id) const;
     ClickEvent observation_event_locked(const ClickObservation& observation) const;
     ClickObservationResult observe_recovering_locked(const ClickObservation& observation);

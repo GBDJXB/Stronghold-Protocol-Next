@@ -1,7 +1,10 @@
 #include "stronghold/state.hpp"
+#include "stronghold/covenant_bar_detection.hpp"
 #include <windows.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <charconv>
 #include <fstream>
@@ -19,6 +22,7 @@ IJsonValue member(const JsonObject& o,const char* key,JsonValueType type) {
 }
 std::string text(const JsonObject& o,const char* key) { return winrt::to_string(member(o,key,JsonValueType::String).GetString()); }
 JsonObject object(const JsonObject& o,const char* key) { return member(o,key,JsonValueType::Object).GetObject(); }
+bool boolean(const JsonObject& o,const char* key) { return member(o,key,JsonValueType::Boolean).GetBoolean(); }
 double number(const JsonObject& o,const char* key) {
     double n=member(o,key,JsonValueType::Number).GetNumber(); if(!std::isfinite(n)) invalid(key); return n;
 }
@@ -83,6 +87,27 @@ void validate_source(const PackageFrameSource& source,const JsonObject& metadata
        text(frame,"captured_at_utc")!=source.captured_at||package_source_time(frame)!=source.source_time_100ns)
         invalid("source linkage");
 }
+constexpr std::array covenant_alignments{CovenantBarAlignment::LeftAligned,CovenantBarAlignment::RightAligned,
+    CovenantBarAlignment::Between,CovenantBarAlignment::Fits};
+constexpr std::array covenant_reasons{CovenantBarReason::Recognized,CovenantBarReason::ScreenNotSupported,
+    CovenantBarReason::UnsupportedLayout,CovenantBarReason::NoRings,CovenantBarReason::LatticeMismatch,
+    CovenantBarReason::PartialRingMismatch,CovenantBarReason::MissingLatticeRing,CovenantBarReason::UnalignedEnd};
+void validate_covenant_bar(const CovenantBarObservation& bar,const std::string& category) {
+    const auto& centers=bar.rings.full_centers;
+    if(category!="ordinary_in_game"&&bar.reason!=CovenantBarReason::ScreenNotSupported) invalid("covenant_bar.reason");
+    if(bar.reason==CovenantBarReason::ScreenNotSupported||bar.reason==CovenantBarReason::UnsupportedLayout) {
+        if(!centers.empty()||bar.rings.partial_left||bar.rings.partial_right) invalid("covenant_bar.rings");
+        if(bar.lattice_x) invalid("covenant_bar.lattice_x");
+        if(bar.alignment) invalid("covenant_bar.alignment");
+        return;
+    }
+    for(std::size_t i=0;i<centers.size();++i)
+        if(!std::isfinite(centers[i])||centers[i]<0||centers[i]>1920||(i>0&&centers[i]<=centers[i-1])) invalid("covenant_bar.rings");
+    const auto expected=classify_covenant_bar(bar.rings);
+    if(bar.reason!=expected.reason) invalid("covenant_bar.reason");
+    if(bar.alignment!=expected.alignment) invalid("covenant_bar.alignment");
+    if(bar.lattice_x!=expected.lattice_x) invalid("covenant_bar.lattice_x");
+}
 void validate(const StateRecord& r) {
     if(r.id.empty()) invalid("id");
     if(r.observation_status!="historical") invalid("observation_status");
@@ -117,6 +142,7 @@ void validate(const StateRecord& r) {
     if(f.status=="recognized") {
         if(!f.value||*f.value<0||f.model_sha256.empty()||f.dictionary_sha256.empty()||r.runtime_version.empty()||r.category!="ordinary_in_game") invalid("funds.recognized");
     } else if(f.status!="unknown"||f.value) invalid("funds.status/value");
+    validate_covenant_bar(r.covenant_bar,r.category);
     if(r.source_metadata_json.size()>metadata_limit) throw Error("state_resource_limit","Source metadata exceeds limit");
     const auto metadata=JsonObject::Parse(winrt::hstring(wide(r.source_metadata_json)));
     std::visit([&](const auto& source) { validate_source(source,metadata); },r.source);
@@ -145,8 +171,34 @@ std::string serialize(const StateRecord& r) {
         ",\"model_sha256\":"+quote_json(r.model_sha256)+",\"dictionary_sha256\":"+quote_json(r.dictionary_sha256);
     s+=",\"round\":"+extra(r.round,r.round.value?std::to_string(*r.round.value):"null");
     s+=",\"funds\":"+extra(r.funds,r.funds.value?std::to_string(*r.funds.value):"null");
-    s+=",\"stage\":"+extra(r.stage,r.stage.value?quote_json(*r.stage.value):"null")+",\"remaining_time_unit\":\"seconds\",\"remaining_time\":"+extra(r.remaining_time,r.remaining_time.value?std::to_string(*r.remaining_time.value):"null")+",\"evidence\":[";
+    s+=",\"stage\":"+extra(r.stage,r.stage.value?quote_json(*r.stage.value):"null")+",\"remaining_time_unit\":\"seconds\",\"remaining_time\":"+extra(r.remaining_time,r.remaining_time.value?std::to_string(*r.remaining_time.value):"null")+",\"covenant_bar\":"+covenant_bar_json(r.covenant_bar)+",\"evidence\":[";
     for(size_t i=0;i<r.evidence.size();++i) {if(i)s+=',';s+=quote_json(r.evidence[i]);} return s+"]}";
+}
+CovenantBarObservation read_covenant_bar(const JsonObject& o) {
+    CovenantBarObservation result;
+    // Records saved before recognizer v12 carry no covenant bar: detection did not run.
+    if(!o.HasKey(L"covenant_bar")) return result;
+    const auto bar=object(o,"covenant_bar");
+    const auto reason=text(bar,"reason");
+    const auto known_reason=std::find_if(covenant_reasons.begin(),covenant_reasons.end(),[&](auto value){return reason==reason_name(value);});
+    if(known_reason==covenant_reasons.end()) invalid("covenant_bar.reason");
+    result.reason=*known_reason;
+    if(!bar.HasKey(L"alignment")||!bar.HasKey(L"lattice_x")) invalid("covenant_bar");
+    if(bar.GetNamedValue(L"alignment").ValueType()!=JsonValueType::Null) {
+        const auto alignment=text(bar,"alignment");
+        const auto known=std::find_if(covenant_alignments.begin(),covenant_alignments.end(),[&](auto value){return alignment==name(value);});
+        if(known==covenant_alignments.end()) invalid("covenant_bar.alignment");
+        result.alignment=*known;
+    }
+    if(bar.GetNamedValue(L"lattice_x").ValueType()!=JsonValueType::Null) result.lattice_x=number(bar,"lattice_x");
+    const auto rings=object(bar,"rings");
+    for(auto item:member(rings,"full_centers",JsonValueType::Array).GetArray()) {
+        if(item.ValueType()!=JsonValueType::Number) invalid("covenant_bar.rings");
+        result.rings.full_centers.push_back(item.GetNumber());
+    }
+    result.rings.partial_left=boolean(rings,"partial_left");
+    result.rings.partial_right=boolean(rings,"partial_right");
+    return result;
 }
 StateRecord parse(const std::string& content) {
     try {
@@ -188,6 +240,7 @@ StateRecord parse(const std::string& content) {
         if(timer.GetNamedValue(L"value").ValueType()!=JsonValueType::Null) {
             double n=number(timer,"value");if(std::trunc(n)!=n||n<0||n>999) invalid("remaining_time.value");r.remaining_time.value=static_cast<int>(n);
         }
+        r.covenant_bar=read_covenant_bar(o);
         for(auto item:member(o,"evidence",JsonValueType::Array).GetArray()) {if(item.ValueType()!=JsonValueType::String) invalid("evidence");r.evidence.push_back(winrt::to_string(item.GetString()));}
         validate(r);return r;
     } catch(const winrt::hresult_error&) {throw Error("state_invalid","Malformed or inconsistent state JSON");}
@@ -206,7 +259,7 @@ fs::path save_state_record(const Analysis& a,const fs::path& output) {
         r.source=WgcRecordSource{a.source.id,capture.requested_at,capture.completed_at,directory};
     }
     r.category=a.category;r.special_view=a.special_view;r.reason=a.reason;r.recognizer_version=a.recognizer_version;r.runtime_version=a.runtime_version;r.model_sha256=a.model_sha256;r.dictionary_sha256=a.dictionary_sha256;r.evidence=a.evidence;r.funds=a.funds;r.stage=a.stage;r.remaining_time=a.remaining_time;
-    r.round=a.round;
+    r.round=a.round;r.covenant_bar=a.covenant_bar;
     // Reuse the public-load validation contract before any filesystem mutation.
     const auto content=serialize(r);if(content.size()>record_limit) throw Error("state_resource_limit","State exceeds size limit");parse(content);
     std::error_code ec;fs::create_directories(output,ec);if(ec) throw Error("state_io","Cannot create state output directory");

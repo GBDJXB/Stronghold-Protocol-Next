@@ -238,6 +238,92 @@ void screen_and_version() {
            "Equal and backwards timestamps must be ignored with notes, without advancing version.");
 }
 
+using Alignment = CovenantBarAlignment;
+
+FrameObservation hud_frame(int at, Alignment alignment, double lattice_x,
+                           int round = 5, Stage stage = Stage::Rest) {
+    auto frame = ordinary(at, round, {}, stage);
+    frame.covenant_bar = CovenantBarView{alignment, lattice_x};
+    return frame;
+}
+
+void covenant_bar_debounce() {
+    Session replay;
+    replay.add(hud_frame(27, Alignment::Between, 575));
+    expect(!replay.state.view_position.value, "One HUD frame must not publish a view.");
+    replay.add(hud_frame(28, Alignment::RightAligned, 629.45));
+    expect(!replay.state.view_position.value, "A moving frame crossing alignment must not publish a view.");
+    replay.add(hud_frame(29, Alignment::Between, 580));
+    expect(!replay.state.view_position.value, "An intervening alignment must interrupt the previous candidate.");
+
+    replay.add(hud_frame(49, Alignment::LeftAligned, 570.86));
+    expect(!replay.state.view_position.value, "The first left-aligned frame must not publish a view.");
+    const auto version = replay.state.version;
+    replay.add(hud_frame(50, Alignment::LeftAligned, 570));
+    expect(replay.state.view_position.value == Alignment::LeftAligned &&
+           replay.state.view_position.supported_by == "frame-50" &&
+           replay.state.view_position.observed_at == seconds(50) && replay.state.version == version + 1,
+           "F49 and F50 must publish left alignment with the newer evidence and advance the version.");
+    replay.add(hud_frame(51, Alignment::LeftAligned, 571));
+    expect(replay.state.view_position.value == Alignment::LeftAligned &&
+           replay.state.view_position.supported_by == "frame-51" && replay.state.version == version + 1,
+           "Jitter of exactly one pixel must refresh evidence without advancing version.");
+    replay.add(hud_frame(52, Alignment::LeftAligned, 569.9));
+    expect(!replay.state.view_position.value && replay.state.view_position.supported_by.empty() &&
+           replay.state.version == version + 2, "Jitter above one pixel must clear the view and advance version.");
+    replay.add(hud_frame(53, Alignment::RightAligned, 630));
+    expect(!replay.state.view_position.value && replay.state.version == version + 2,
+           "Changing an unpublished candidate must not advance version.");
+    replay.add(hud_frame(54, Alignment::RightAligned, 630));
+    expect(replay.state.view_position.value == Alignment::RightAligned && replay.state.version == version + 3,
+           "A replacement view must publish after two agreeing frames.");
+}
+
+void covenant_bar_context_resets() {
+    Session replay;
+    const auto add_view = [&](int at, int round = 5, Stage stage = Stage::Rest) {
+        replay.add(hud_frame(at, Alignment::LeftAligned, 570, round, stage));
+    };
+    add_view(1);
+    auto overlay = hud_frame(2, Alignment::LeftAligned, 570);
+    overlay.screen = {ScreenCategory::SpecialInGame, SpecialView::CovenantOverlay, "panel"};
+    replay.add(overlay);
+    expect(!replay.state.view_position.value, "A non-ordinary frame must not publish a HUD view.");
+    add_view(3);
+    expect(!replay.state.view_position.value, "Returning from an overlay must begin a new pair.");
+    replay.add(overlay);
+    add_view(4);
+    expect(replay.state.view_position.value == Alignment::LeftAligned,
+           "An out-of-order frame must not interrupt an admitted HUD pair.");
+    add_view(5, 5, Stage::Combat);
+    expect(!replay.state.view_position.value, "A stage change must clear the prior view.");
+    add_view(6, 6, Stage::Combat);
+    expect(!replay.state.view_position.value, "An observed round change must interrupt the pair.");
+    add_view(7, 6, Stage::Combat);
+    expect(replay.state.view_position.value == Alignment::LeftAligned,
+           "Consecutive frames in the new round must publish.");
+    replay.add(ordinary(8, 6, {}, Stage::Combat));
+    expect(!replay.state.view_position.value, "A frame without HUD evidence must clear the prior view.");
+    add_view(9, 6, Stage::Combat);
+    expect(!replay.state.view_position.value, "A frame without HUD evidence must also clear the candidate.");
+    auto no_round = hud_frame(10, Alignment::LeftAligned, 570, 6, Stage::Combat);
+    no_round.round.reset();
+    replay.add(no_round);
+    no_round.captured_at = seconds(11);
+    replay.add(no_round);
+    expect(!replay.state.view_position.value, "Two HUD frames without an observed round must not publish.");
+    add_view(12, 6, Stage::Combat);
+    add_view(13, 6, Stage::Combat);
+    expect(replay.state.view_position.value == Alignment::LeftAligned,
+           "HUD frames with an observed stage must publish.");
+    auto no_stage = hud_frame(14, Alignment::LeftAligned, 570, 6, Stage::Combat);
+    no_stage.stage.reset();
+    replay.add(no_stage);
+    expect(!replay.state.view_position.value, "A HUD frame without an observed stage must clear the view.");
+    add_view(15, 6, Stage::Combat);
+    expect(!replay.state.view_position.value, "A HUD frame without an observed stage must clear the candidate.");
+}
+
 void admit_record() {
     StateRecord record;
     record.id = "record";
@@ -270,6 +356,15 @@ void admit_record() {
            frame->screen.category == ScreenCategory::OrdinaryInGame && !frame->screen.special_view &&
            frame->round == 3 && !frame->funds && frame->stage == Stage::Combat && frame->remaining_seconds == 0,
            "Package admission must use its ID and frame time and expose only recognized values.");
+
+    record.covenant_bar.alignment = Alignment::LeftAligned;
+    expect(!admit(record).value().covenant_bar, "An alignment without a lattice position must not be admitted.");
+    record.covenant_bar.alignment.reset();
+    record.covenant_bar.lattice_x = 570.86;
+    expect(!admit(record).value().covenant_bar, "A lattice position without an alignment must not be admitted.");
+    record.covenant_bar.alignment = Alignment::LeftAligned;
+    expect(admit(record).value().covenant_bar == CovenantBarView{Alignment::LeftAligned, 570.86},
+           "Admission must copy the observed alignment and full-precision lattice position.");
 }
 }
 
@@ -281,6 +376,8 @@ void run_state_synthesis_tests() {
     next_round_rest_clears_countdown();
     countdown_jitter();
     screen_and_version();
+    covenant_bar_debounce();
+    covenant_bar_context_resets();
     admit_record();
 }
 }

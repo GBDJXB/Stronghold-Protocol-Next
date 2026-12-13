@@ -19,6 +19,7 @@
 
 namespace stronghold {
 void run_state_synthesis_tests();
+void run_hud_swipes_tests();
 
 namespace {
 using test_support::checks;
@@ -273,6 +274,9 @@ int run_tests(const fs::path& executable) {
     expect(admitted == 1, "Concurrent admission allowed more than one capture.");
 
     test_click_workflow();
+    test_swipe_workflow();
+    run_hud_swipes_tests();
+    test_native_input();
     for (const auto dimensions : {std::pair{160, 90}, std::pair{120, 90}, std::pair{113, 71}}) {
         const auto source = fixture_window(dimensions.first, dimensions.second);
         auto sample = capture_once(source, "wgc", unchanged,
