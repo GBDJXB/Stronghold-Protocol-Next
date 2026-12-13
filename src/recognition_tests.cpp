@@ -1,5 +1,6 @@
 #include "stronghold/recognition.hpp"
 #include "stronghold/analysis.hpp"
+#include "stronghold/covenant_bar_detection.hpp"
 #include "stronghold/observation.hpp"
 #include "stronghold/state.hpp"
 #include <cstdlib>
@@ -191,9 +192,11 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
 }
 }
 void run_screen_rules_tests();
+void run_covenant_bar_tests();
 int run_recognition_tests() {
     try {
         run_screen_rules_tests();
+        run_covenant_bar_tests();
         {
             Frame source; source.width=1920; source.height=1200;
             source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
@@ -311,6 +314,7 @@ int run_recognition_tests() {
         synthetic.round={"recognized",12,.98,"synthetic_fixture","12",std::string(64,'1'),std::string(64,'2')};
         synthetic.stage={"recognized","combat",.99,"synthetic_fixture","0/3",std::string(64,'a'),std::string(64,'b')};
         synthetic.remaining_time={"recognized",47,.99,"synthetic_fixture","47",std::string(64,'c'),std::string(64,'d')};
+        synthetic.covenant_bar=classify_covenant_bar({{570.0710823,690.1,810.05,930.6,1049.95,1169.9,1289.9},false,true});
         const auto record_file=save_state_record(synthetic,root / L"states");
         const auto state=load_state_record(record_file);
         const auto& state_source=std::get<WgcRecordSource>(state.source);
@@ -325,6 +329,13 @@ int run_recognition_tests() {
            state.round.reason!=synthetic.round.reason || state.round.raw_text!=synthetic.round.raw_text ||
            state.round.model_sha256!=synthetic.round.model_sha256 || state.round.dictionary_sha256!=synthetic.round.dictionary_sha256)
             throw Error("test_failed","State lost recognized round or its provenance");
+        if(state.covenant_bar.rings.full_centers!=synthetic.covenant_bar.rings.full_centers ||
+           state.covenant_bar.rings.partial_left || !state.covenant_bar.rings.partial_right ||
+           state.covenant_bar.lattice_x!=synthetic.covenant_bar.lattice_x ||
+           state.covenant_bar.alignment!=CovenantBarAlignment::LeftAligned ||
+           state.covenant_bar.reason!=CovenantBarReason::Recognized)
+            throw Error("test_failed","State lost the covenant bar observation");
+        std::cout << "state: covenant bar rings, lattice, alignment and reason round-trip exactly passed\n";
         std::cout << "state: recognized value reloads as historical with source passed\n";
         const auto unknown_file=save_state_record(observation,root / L"states");
         const auto unknown_state=load_state_record(unknown_file);
@@ -400,6 +411,46 @@ int run_recognition_tests() {
         for(const auto* value : {"0","100","1.5","null"})
             bad_state("\"value\":12",std::string("\"value\":")+value,"state_invalid");
         bad_state("\"stage\":","\"missing_stage\":","state_invalid");
+        bad_state("\"alignment\":\"left_aligned\"","\"alignment\":\"sideways\"","state_invalid");
+        bad_state("\"alignment\":\"left_aligned\"","\"alignment\":null","state_invalid");
+        bad_state("\"alignment\":\"left_aligned\"","\"alignment\":\"right_aligned\"","state_invalid");
+        bad_state("\"reason\":\"recognized\"","\"reason\":\"unaligned_end\"","state_invalid");
+        bad_state("\"reason\":\"recognized\"","\"reason\":\"no_rings\"","state_invalid");
+        bad_state("\"reason\":\"recognized\"","\"reason\":\"guessed\"","state_invalid");
+        const auto lattice_begin=original_state.find("\"lattice_x\":");
+        if(lattice_begin==std::string::npos) throw Error("test_failed","Covenant lattice corruption fixture missing");
+        const auto lattice_end=original_state.find(',',lattice_begin);
+        const auto lattice_field=original_state.substr(lattice_begin,lattice_end-lattice_begin);
+        bad_state(lattice_field,"\"lattice_x\":null","state_invalid");
+        bad_state(lattice_field,"\"lattice_x\":571","state_invalid");
+        bad_state("\"full_centers\":[570.0710823","\"full_centers\":[700","state_invalid");
+        bad_state("\"partial_right\":true","\"partial_right\":1","state_invalid");
+        bad_state("\"rings\":","\"missing_rings\":","state_invalid");
+        {
+            auto content=original_state;
+            const auto begin=content.find(",\"covenant_bar\":"), end=content.find(",\"evidence\":");
+            if(begin==std::string::npos || end<begin) throw Error("test_failed","Covenant bar fixture missing");
+            content.erase(begin,end-begin);
+            {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<content;}
+            const auto legacy=load_state_record(corrupt);
+            if(legacy.covenant_bar.reason!=CovenantBarReason::ScreenNotSupported || legacy.covenant_bar.alignment ||
+               !legacy.covenant_bar.rings.full_centers.empty())
+                throw Error("test_failed","Record without covenant bar did not load as not detected");
+            auto outside=observation;
+            outside.covenant_bar.reason=CovenantBarReason::NoRings;
+            state_error("state_invalid",[&]{save_state_record(outside,root/L"invalid-covenant-output");});
+            outside.covenant_bar.reason=CovenantBarReason::UnsupportedLayout;
+            state_error("state_invalid",[&]{save_state_record(outside,root/L"invalid-covenant-output");});
+            const auto no_detection=covenant_bar_json(unsupported.covenant_bar);
+            content=state_record_json(unsupported);
+            const auto at=content.find(no_detection);
+            if(at==std::string::npos) throw Error("test_failed","Unsupported-layout corruption fixture missing");
+            content.replace(at,no_detection.size(),covenant_bar_json(outside.covenant_bar));
+            {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<content;}
+            state_error("state_invalid",[&]{load_state_record(corrupt);});
+            if(fs::exists(root/L"invalid-covenant-output")) throw Error("test_failed","Invalid covenant state was published");
+        }
+        std::cout << "state: covenant bar validation, unknown-name rejection and pre-v12 records passed\n";
         bad_state("\"remaining_time\":","\"missing_remaining_time\":","state_invalid");
         bad_state("\"remaining_time_unit\":\"seconds\"","\"remaining_time_unit\":\"minutes\"","state_invalid");
         bad_state("\"value\":47","\"value\":null","state_invalid");

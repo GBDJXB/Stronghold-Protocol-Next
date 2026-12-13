@@ -20,6 +20,7 @@ struct StateRecord {
     std::vector<std::string> evidence;
     NumericObservation round, funds, remaining_time;
     StageObservation stage;
+    CovenantBarObservation covenant_bar;
 };
 fs::path save_state_record(const Analysis& analysis, const fs::path& output);
 StateRecord load_state_record(const fs::path& file);

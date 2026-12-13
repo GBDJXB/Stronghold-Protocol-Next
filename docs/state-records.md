@@ -23,6 +23,17 @@
 
 `round`、`funds`、`stage` 和 `remaining_time` 各自保存 `status`、`value`、`confidence`、`reason`、`raw_text`、模型与字典 SHA256。普通局内才能保存 `recognized`，且需要值、字段模型来源和运行时版本。记录接受的回合为 1–99 的整数，资金为非负整数，阶段为 `rest`、`combat` 或 `waiting`，剩余时间为 0–999 秒。状态 `unknown` 的值为 JSON `null`。
 
+`covenant_bar` 保存 HUD 盟约栏的单帧观测，判定规则见[划动工具](swipe-tool.md#hud-盟约栏的视图位置与划动转移)。字段如下：
+
+| 字段 | 内容 |
+| --- | --- |
+| `alignment` | `left_aligned`、`right_aligned`、`between`、`fits` 或 `null` |
+| `reason` | `recognized`、`screen_not_supported`、`unsupported_layout`、`no_rings`、`lattice_mismatch`、`partial_ring_mismatch`（相邻格点无法形成部分圆环）、`missing_lattice_ring` 或 `unaligned_end` |
+| `lattice_x` | 拟合的首个完整圆环中心，1920×1080 基准像素；无完整圆环、格点拟合失败或未检测时为 `null` |
+| `rings` | 升序的完整圆环中心 `full_centers`，以及两侧是否有部分圆环 `partial_left`、`partial_right` |
+
+`alignment` 非空当且仅当 `reason` 为 `recognized`，此时 `lattice_x` 必须有值。检测只在普通局内且不宽于 16:9 时运行，其他类别只接受 `screen_not_supported`。`screen_not_supported`、`unsupported_layout` 和 `no_rings` 不得带圆环中心或 `lattice_x`，前两者也不得带部分圆环。数值按最短往返形式写出，重读后逐位相同。识别器 v12 之前保存的记录没有该字段，重读时按 `screen_not_supported` 处理。
+
 特殊视角只接受 `covenant_overlay` 和 `role_skill_overlay`。旧的 `information` 和 `result` 返回 `state_invalid`。未知来源类型、字段校验失败或来源关联不一致也返回 `state_invalid`。Schema 1 和 2 返回 `state_version`。
 
 记录输入须为普通文件且不能是 reparse point。JSON 上限 2 MiB，内嵌元数据上限 1 MiB。保存与重读的时间和额外空间均为 O(记录字节数)。
