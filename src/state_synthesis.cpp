@@ -1,6 +1,7 @@
 #include "stronghold/state_synthesis.hpp"
 #include "stronghold/state.hpp"
 
+#include <cmath>
 #include <initializer_list>
 #include <limits>
 #include <tuple>
@@ -88,7 +89,8 @@ bool read_countdown(SynthesisState& state, Countdown& candidate, const FrameObse
 }
 
 auto published_values(const SynthesisState& state) {
-    return std::tuple{state.match, state.round.value, state.funds.value, state.stage.value, state.combat_end.ends_at};
+    return std::tuple{state.match, state.round.value, state.funds.value, state.stage.value, state.combat_end.ends_at,
+                      state.view_position.value};
 }
 }
 
@@ -121,6 +123,9 @@ std::optional<FrameObservation> admit(const StateRecord& record) {
         if (record.stage.status == "recognized" && record.stage.value) {
             frame.stage = parse_enum(*record.stage.value, {Stage::Rest, Stage::Combat, Stage::Waiting});
         }
+        if (record.covenant_bar.alignment && record.covenant_bar.lattice_x) {
+            frame.covenant_bar = CovenantBarView{*record.covenant_bar.alignment, *record.covenant_bar.lattice_x};
+        }
     }
     return frame;
 }
@@ -136,6 +141,19 @@ SynthesisState step(SynthesisState state, const FrameObservation& frame, const S
     state.screen = frame.screen;
     state.as_of = frame.captured_at;
     state.latest_record = frame.record_id;
+
+    state.view_position = {};
+    if (frame.screen.category == ScreenCategory::OrdinaryInGame && frame.covenant_bar && frame.stage && frame.round) {
+        const auto& view = *frame.covenant_bar;
+        const auto& previous = state.view_candidate;
+        if (previous && previous->stage == *frame.stage && previous->round == *frame.round &&
+            previous->view.alignment == view.alignment && std::abs(previous->view.lattice_x - view.lattice_x) <= 1.0) {
+            publish(state.view_position, view.alignment, frame);
+        }
+        state.view_candidate = SynthesisState::ViewCandidate{view, *frame.stage, *frame.round};
+    } else {
+        state.view_candidate.reset();
+    }
 
     // The match_settlement boundary belongs here, before non-ordinary frames bypass field updates.
     if (frame.screen.category == ScreenCategory::OrdinaryInGame) {

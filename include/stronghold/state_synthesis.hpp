@@ -1,5 +1,6 @@
 #pragma once
 
+#include "stronghold/covenant_bar.hpp"
 #include "stronghold/screen_rules.hpp"
 
 #include <compare>
@@ -32,6 +33,7 @@ struct FrameObservation {
     Screen screen;
     std::optional<int> round, funds, remaining_seconds;
     std::optional<Stage> stage;
+    std::optional<CovenantBarView> covenant_bar;
 };
 
 struct SynthesisPolicy {
@@ -67,9 +69,17 @@ struct SynthesisState {
     TrackedField<int> round, funds;
     TrackedField<Stage> stage;
     Countdown combat_end;
+    TrackedField<CovenantBarAlignment> view_position;
     std::vector<SynthesisNote> notes;
 
 private:
+    struct ViewCandidate {
+        CovenantBarView view;
+        Stage stage;
+        int round;
+    };
+    std::optional<ViewCandidate> view_candidate;
+
     struct RoundReadings {
         TrackedField<int> funds;
         Countdown countdown_candidate;
