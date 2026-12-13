@@ -76,7 +76,9 @@ void validate_source(const PackageFrameSource& source,const JsonObject& metadata
     if(!source.package_directory.is_absolute()) invalid("package_directory");
     timestamp(source.captured_at);
     const auto frame=object(metadata,"frame");
-    if(text(metadata,"source_format")!="arkocr-package/2"||package_frame_index(metadata)!=source.frame_index||
+    const auto format=text(metadata,"source_format");
+    if((format!="arkocr-package/2"&&format!="arkocr-package/3")||text(object(metadata,"manifest"),"schema")!=format||
+       package_frame_index(metadata)!=source.frame_index||
        text(object(metadata,"manifest"),"package_id")!=source.package_id||number(frame,"index")!=source.frame_index||
        text(frame,"captured_at_utc")!=source.captured_at||package_source_time(frame)!=source.source_time_100ns)
         invalid("source linkage");

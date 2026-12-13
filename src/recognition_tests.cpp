@@ -163,7 +163,31 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
     bad_package_state("\"source_time_100ns\":\"247599596817\"","\"source_time_100ns\":\"247599596818\"");
     bad_package_state("\"kind\":\"package_frame\"","\"kind\":\"unknown\"");
     bad_package_state("\"schema_version\":3","\"schema_version\":2","state_version");
+    bad_package_state("\"source_format\\\":\\\"arkocr-package/2","\"source_format\\\":\\\"arkocr-package/3");
     std::cout << "state: arkocr package frame roundtrip, linkage, kind, and version passed\n";
+    const std::string gaps="{\"duplicate\":3,\"no_new_frame\":1,\"window_unavailable\":0,\"window_changed\":0,\"stream_restarts\":0}";
+    auto v3_frame_json=second_json;
+    v3_frame_json.insert(v3_frame_json.size()-1,",\"since_previous\":"+gaps);
+    write_text(package/L"frames/000002.json",v3_frame_json);
+    struct V3Case { const char* name; bool recovered; std::string player_settings,after_last_frame; };
+    const std::array<V3Case,2> v3_cases{{
+        {"finished",false,R"({"ui_scale":100,"hud_skin":"default","confirmed_at_utc":"2026-12-05T09:42:54.255Z"})",gaps},
+        {"recovered_null_settings",true,"null","null"}}};
+    for(const auto& [name,recovered,settings,after_last_frame]:v3_cases) {
+        auto v3_manifest=manifest("arkocr-package/3");
+        v3_manifest.replace(v3_manifest.find("0.2.0"),5,"0.3.1");
+        if(recovered) v3_manifest.replace(v3_manifest.find("\"recovered\":false"),17,"\"recovered\":true");
+        v3_manifest.insert(v3_manifest.size()-1,",\"player_settings\":"+settings+",\"gap_totals\":"+gaps+",\"after_last_frame\":"+after_last_frame);
+        write_text(package/L"manifest.json",v3_manifest);
+        const auto v3=load_arkocr_frame(package,2);
+        if(v3.id!=package_id+"/000002"||!near_color(v3.capture.frame,second_color)||
+           v3.metadata_json!="{\"source_format\":\"arkocr-package/3\",\"frame_index\":2,\"manifest\":"+v3_manifest+",\"frame\":"+v3_frame_json+"}")
+            throw Error("test_failed",std::string("Arkocr schema 3 frame lost identity, RGB, or source JSON: ")+name);
+        const auto v3_state=load_state_record(save_state_record(analyze_capture(v3,models),root/L"arkocr-v3-states"/name));
+        if(v3_state.source_metadata_json!=v3.metadata_json)
+            throw Error("test_failed",std::string("Arkocr schema 3 state lost source metadata: ")+name);
+    }
+    std::cout << "recognition/state: arkocr-package/3 frame load and state roundtrip for finished and recovered (null player settings) manifests passed\n";
 }
 }
 void run_screen_rules_tests();

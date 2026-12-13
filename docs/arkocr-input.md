@@ -13,14 +13,14 @@ stronghold-capture.exe inspect-archive --archive <数据包目录> --frame <n>
 
 ## 数据包读取
 
-入口为 `load_arkocr_frame(package_directory, index)`。只支持 `arkocr-package/2`，且 `capture.format` 须为 `jpeg_q95_444`；schema 1 的 PNG 包返回 `archive_version`。读取器只读，不修改数据包。
+入口为 `load_arkocr_frame(package_directory, index)`。支持 `arkocr-package/2` 和 `arkocr-package/3`，且 `capture.format` 须为 `jpeg_q95_444`；schema 1 的 PNG 包返回 `archive_version`。两版目录结构相同：schema 3 的 manifest 增加 `player_settings`（UI 缩放、HUD 皮肤）、`gap_totals` 和 `after_last_frame`，帧文件增加 `since_previous`。读取器不读这些新增字段，原样保留在元数据中。读取器只读，不修改数据包。
 
 - `manifest.json` 检查 `schema`、`package_id` 格式、`frame_count`（1–999999）和 `game` 三个字符串。
 - `frames/<六位序号>.json` 检查 `index` 与请求一致、`captured_at_utc` 为规范 UTC、`source_time_100ns` 为十进制字符串、`client` 宽高为正整数且不超过 WGC 存档的尺寸上限。
 - `frames/<六位序号>.jpg` 用 WIC 解码，容器须为 JPEG，解码尺寸须等于 `client`，再转换为 packed RGB8。
 - 序号超出 1..`frame_count` 返回 `invalid_argument`；其余错误码与 [离线存档读取](archive-reader.md) 相同。
 
-结果中 `frame_id` 为 `<package_id>/<六位序号>`，`directory` 为数据包目录，`capture.method` 为 `arkocr`，请求时间取 `captured_at_utc`。输出的 `metadata` 为 `{"source_format":"arkocr-package/2","frame_index":n,"manifest":…,"frame":…}`，内嵌两个原始文件。原始字节只做两处处理：去掉首尾空白，并把 CR/LF 换成空格，使 CLI 输出保持单行。JSON 字符串内不允许出现裸 CR/LF，所以这一替换不改变内容。
+结果中 `frame_id` 为 `<package_id>/<六位序号>`，`directory` 为数据包目录，`capture.method` 为 `arkocr`，请求时间取 `captured_at_utc`。输出的 `metadata` 为 `{"source_format":<manifest 的 schema>,"frame_index":n,"manifest":…,"frame":…}`，内嵌两个原始文件。原始字节只做两处处理：去掉首尾空白，并把 CR/LF 换成空格，使 CLI 输出保持单行。JSON 字符串内不允许出现裸 CR/LF，所以这一替换不改变内容。
 
 分析数据包帧时，可用 `--state-output <状态目录>` 保存历史状态记录。记录通过数据包 ID 和帧序号关联原始帧，详见 [历史状态记录](state-records.md)。
 
@@ -124,3 +124,9 @@ stronghold-capture.exe inspect-archive --archive <数据包目录> --frame <n>
 皮肤 mod 存档：924 份中，原有 151 个资金读数全部不变，另有 148 份由 unknown 变为已识别，抽查 53 份与画面一致；剩余时间输出全部不变。人工标签中的 S225、S620、S656 与电视面板读数不一致（标签 32、32、39，读数 33、33、56），三帧画面上电视面板显示的正是读数。用户 2026-12-07 核对画面，确认读数正确、原标签有误，标签已更正为 33、33、56；按更正后的标签没有计时误读。
 
 冻结后另用一局未参与开发的完整对局核对两位数（`full-game-20261120-153100`，2560×1440，皮肤 mod，1957 帧，回合 1–14）。普通休整中读出资金 10 的 11 帧、12 的 44 帧，抽查 24 帧全部与画面一致；两位数字与一位数字装在同样大小的资金框内。读出回合 10–14 的 443 帧中抽查 24 帧，全部一致。资金被拒识的 7 帧，资金框都被白色碎片动画遮挡或处于高亮动画中。
+
+## 验证记录（2026-12-13，schema 3 读取）
+
+- 合成测试：schema 3 正常结束包（`player_settings` 非 null）和恢复包（`player_settings`、`after_last_frame` 为 null）的帧读取与状态记录往返；状态记录的 `source_format` 与内嵌 manifest 的 `schema` 不一致时拒绝。
+- 真实数据包：本地 7 个 schema 2 包（录制器 0.2.x）和 8 个 schema 3 包（录制器 0.3.1，均为正常结束包），末帧均可读取，`source_format` 分别为 `arkocr-package/2` 和 `arkocr-package/3`。其中 6 个 HUD 滑动开发包各取首、中、末帧，共 18 帧，`analyze-archive --state-output` 全部成功，保存的状态记录均可由 `inspect-state` 重新读取，同一包的记录可由 `replay-states` 重放。本地没有 schema 3 恢复包，`player_settings` 为 null 的情形只有合成测试覆盖。
+- 回归门禁：924 份真实 WGC 存档与 v11 基线逐字节一致。
