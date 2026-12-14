@@ -355,7 +355,6 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"combat_escape_control",{Anchor::Left,Dock::Top,47,137,80,43}},
     {"combat_view_control",{Anchor::Right,Dock::Bottom,1702,928,69,35}},
     {"combat_phase_animation",{Anchor::Center,Dock::Top,936,27,112,40}},
-    {"enemy_progress",{Anchor::Center,Dock::Top,970,27,71,40}},
     {"waiting_phase",{Anchor::Center,Dock::Bottom,817,1109,378,42}},
 });
 static_assert(text_regions.size()==static_cast<std::size_t>(TextAnchor::Count));

@@ -310,7 +310,7 @@ void run_screen_rules_tests() {
         set(combat,TextAnchor::RoundLabel,"回合",.95);
         set(combat,TextAnchor::CombatEscapeControl,"ESC",.95);
         set(combat,TextAnchor::CombatViewControl,"查看",.95);
-        set(combat,TextAnchor::EnemyProgress,"1/6",.95);
+        set(combat,TextAnchor::RestPhase,"1/6",.95);
         combat.combat_structure={3000,250,48,6};
         combat.tv_timer={"37",.99};
         const auto combat_screen=classify(combat);
@@ -342,7 +342,6 @@ void run_screen_rules_tests() {
             text_evidence("combat_escape_control",combat.text_at(TextAnchor::CombatEscapeControl)),
             text_evidence("combat_view_control",combat.text_at(TextAnchor::CombatViewControl)),
             text_evidence("combat_phase_animation",combat.text_at(TextAnchor::CombatPhaseAnimation)),
-            text_evidence("enemy_progress",combat.text_at(TextAnchor::EnemyProgress)),
             "transition_chevron_pixels=0",
             "combat_structure_return_red=3000;counter_white=250;view_ring=48;visible_playfield_regions=6",
             text_evidence("round",combat.round_digits),
@@ -509,7 +508,7 @@ void run_screen_rules_tests() {
             "unreadable_tv_timer","Empty timer was recognized");
 
         auto active=base;
-        set(active,TextAnchor::EnemyProgress,"1/6",.99);
+        set(active,TextAnchor::RestPhase,"1/6",.99);
         const auto active_fields=parse_fields(OrdinaryCombat{},active);
         const auto active_stage=expect_recognized(active_fields.stage,FieldReason::UnfinishedEnemyProgressAnchors,
             "unfinished_enemy_progress_anchors","Unfinished enemy progress was not combat");
@@ -517,7 +516,7 @@ void run_screen_rules_tests() {
         check_text(name(active_stage),"combat","Combat stage output name changed");
 
         auto complete=base;
-        set(complete,TextAnchor::EnemyProgress,"6/6",.99);
+        set(complete,TextAnchor::RestPhase,"6/6",.99);
         const auto complete_fields=parse_fields(OrdinaryCombat{},complete);
         expect_unknown(complete_fields.stage,FieldReason::CompletedEnemyProgressWithoutPhaseAnchor,
             "completed_enemy_progress_without_phase_anchor","Completed enemy progress implied combat");
