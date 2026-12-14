@@ -539,27 +539,48 @@ void run_screen_rules_tests() {
 
         auto countdown=readable_timer;
         countdown.countdown_green_pixels=250;
+        countdown.countdown_glyph_runs=2;
         countdown.countdown_digits={"42",.95};
         const auto countdown_fields=parse_fields(OrdinaryCombat{},countdown);
         const auto seconds=expect_recognized(countdown_fields.remaining_time,FieldReason::CountdownDigits,
             "countdown_digits","Readable countdown was not recognized");
         check(seconds==42,"Countdown did not take precedence over TV timer");
 
+        countdown.countdown_glyph_runs=1;
         countdown.countdown_digits={"7",.99};
         const auto single_digit_fields=parse_fields(OrdinaryCombat{},countdown);
         check(expect_recognized(single_digit_fields.remaining_time,FieldReason::CountdownDigits,
             "countdown_digits","Single-digit countdown was not recognized")==7,"Single-digit countdown value changed");
 
+        countdown.countdown_glyph_runs=2;
         countdown.countdown_digits={"42",.949};
         const auto unreadable_countdown_fields=parse_fields(OrdinaryCombat{},countdown);
         expect_unknown(unreadable_countdown_fields.remaining_time,FieldReason::UnreadableCountdown,
             "unreadable_countdown","Unreadable countdown fell back to TV timer");
 
+        countdown.countdown_glyph_runs=3;
+        countdown.countdown_digits={"15",.998};
+        const auto missing_digit_fields=parse_fields(OrdinaryCombat{},countdown);
+        expect_unknown(missing_digit_fields.remaining_time,FieldReason::UnreadableCountdown,
+            "unreadable_countdown","High-confidence countdown with a missing digit was recognized");
+
+        countdown.countdown_digits={"115",.998};
+        const auto matching_digits_fields=parse_fields(OrdinaryCombat{},countdown);
+        check(expect_recognized(matching_digits_fields.remaining_time,FieldReason::CountdownDigits,
+            "countdown_digits","Countdown matching the glyph count was rejected")==115,"Matching countdown value changed");
+
         countdown.countdown_digits={"123",.99};
+        const auto three_digit_fields=parse_fields(OrdinaryCombat{},countdown);
+        check(expect_recognized(three_digit_fields.remaining_time,FieldReason::CountdownDigits,
+            "countdown_digits","Three-digit countdown was not recognized")==123,"Three-digit countdown value changed");
+
+        countdown.countdown_glyph_runs=4;
+        countdown.countdown_digits={"1234",.99};
         const auto long_countdown_fields=parse_fields(OrdinaryCombat{},countdown);
         expect_unknown(long_countdown_fields.remaining_time,FieldReason::UnreadableCountdown,
-            "unreadable_countdown","Three-digit countdown was recognized");
+            "unreadable_countdown","Four-digit countdown was recognized");
 
+        countdown.countdown_glyph_runs=2;
         countdown.countdown_digits={"42",.99};
         const auto rest_timer_fields=parse_fields(OrdinaryRest{false},countdown);
         expect_unknown(rest_timer_fields.remaining_time,FieldReason::NoSupportedVisibleTimer,

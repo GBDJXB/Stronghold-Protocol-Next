@@ -52,6 +52,7 @@ struct ScreenObservations {
     int transition_chevron_pixels = 0;
     FundsLayoutCounts funds_layout;
     int countdown_green_pixels = 0;
+    std::size_t countdown_glyph_runs = 0;
     TextObservation covenant_activation;
     std::array<TextObservation,2> role_skill_headings;
     TextObservation round_digits, funds_digits, tv_timer, countdown_digits;
