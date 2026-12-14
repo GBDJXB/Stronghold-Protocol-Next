@@ -120,14 +120,42 @@ TransitionFlareCounts count_transition_flare(const ReferenceView& view) {
     }
     return {bloom,max_bright_row};
 }
-int count_countdown_green(const Frame& digits) {
-    int count=0;
-    for(std::size_t offset=0;offset<digits.rgb.size();offset+=3) {
-        const int r=digits.rgb[offset],g=digits.rgb[offset+1],b=digits.rgb[offset+2];
-        // The digits' saturated core is near RGB (0,255,197). Transition chevrons are dimmer.
-        if(r<=45 && g>=205 && b>=150 && b<=216 && g-b>=30) ++count;
+struct CountdownCounts {
+    int green_pixels=0;
+    std::size_t glyph_runs=0;
+    int first_ink_column=0, last_ink_column=0;
+};
+CountdownCounts count_countdown_green(const Frame& digits) {
+    CountdownCounts counts;
+    bool previous=false;
+    for(int x=0;x<digits.width;++x) {
+        int green_in_column=0;
+        for(int y=0;y<digits.height;++y) {
+            const auto offset=(static_cast<std::size_t>(y)*digits.width+x)*3;
+            const int r=digits.rgb[offset],g=digits.rgb[offset+1],b=digits.rgb[offset+2];
+            // The digits' saturated core is near RGB (0,255,197). Transition chevrons are dimmer.
+            if(r<=45 && g>=205 && b>=150 && b<=216 && g-b>=30) ++green_in_column;
+        }
+        counts.green_pixels+=green_in_column;
+        // A single green pixel can be JPEG noise rather than part of a glyph.
+        const bool column_has_ink=green_in_column>=2;
+        if(column_has_ink) {
+            if(counts.glyph_runs==0) counts.first_ink_column=x;
+            if(!previous) ++counts.glyph_runs;
+            counts.last_ink_column=x;
+        }
+        previous=column_has_ink;
     }
-    return count;
+    return counts;
+}
+
+TextObservation read_countdown(NeuralTextRecognizer& characters,const Frame& digits,const CountdownCounts& counts,int padding) {
+    if(counts.glyph_runs==0) return {};
+    // Tight crops dropped leading ones in three-digit development frames.
+    if(counts.glyph_runs==3) return characters.read(digits,0,0,digits.width,digits.height);
+    const int left=std::max(0,counts.first_ink_column-padding);
+    const int right=std::min(digits.width,counts.last_ink_column+1+padding);
+    return characters.read(digits,left,0,right-left,digits.height);
 }
 
 int count_transition_chevron_pixels(const ReferenceView& view) {
@@ -357,10 +385,13 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     const auto face=timer_face(view);
     result.tv_timer=characters.read(face,0,0,face.width,face.height);
     // The digit crop ends above the COUNTDOWN caption and left of the gauge.
-    const auto countdown=view.crop({Anchor::Right,Dock::Top,1694,33,98,79});
-    result.countdown_green_pixels=count_countdown_green(countdown);
+    const auto countdown=view.crop({Anchor::Right,Dock::Top,1641,33,151,79});
+    const auto countdown_counts=count_countdown_green(countdown);
+    result.countdown_green_pixels=countdown_counts.green_pixels;
+    result.countdown_glyph_runs=countdown_counts.glyph_runs;
+    constexpr int countdown_ocr_padding=7;
     if(result.countdown_present())
-        result.countdown_digits=characters.read(countdown,0,0,countdown.width,countdown.height);
+        result.countdown_digits=read_countdown(characters,countdown,countdown_counts,countdown_ocr_padding);
     // Cover both the gray pill and cyan folder, clear of the round label to their left.
     result.round_digits=read_crop(characters,view,{Anchor::Center,Dock::Top,716,27,61,39});
     return result;

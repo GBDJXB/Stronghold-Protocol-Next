@@ -238,9 +238,10 @@ ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations)
     fields.evidence.push_back("countdown_green_pixels="+std::to_string(observations.countdown_green_pixels));
     const auto& countdown=append_text_evidence(fields.evidence,"countdown_digits",observations.countdown_digits);
     if(observations.countdown_present()) {
-        static const std::regex one_or_two_digits("[0-9]{1,2}");
+        static const std::regex countdown_pattern("[0-9]{1,3}");
         fields.remaining_time={Unknown{},FieldReason::UnreadableCountdown,countdown,observations.character_model};
-        if(countdown.confidence>=.95 && std::regex_match(countdown.text,one_or_two_digits)) {
+        if(countdown.confidence>=.95 && countdown.text.size()==observations.countdown_glyph_runs &&
+           std::regex_match(countdown.text,countdown_pattern)) {
             fields.remaining_time.result=Recognized<int>{std::stoi(countdown.text)};
             fields.remaining_time.reason=FieldReason::CountdownDigits;
         }

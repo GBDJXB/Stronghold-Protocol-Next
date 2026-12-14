@@ -15,6 +15,32 @@
 
 namespace stronghold {
 namespace {
+void test_development_countdown() {
+    wchar_t win_package[32768]{}, loss_package[32768]{}, maa[32768]{};
+    const bool has_win=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_COUNTDOWN_PACKAGE",win_package,32768)!=0;
+    const bool has_loss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_COUNTDOWN_LOSS_PACKAGE",loss_package,32768)!=0;
+    if(!has_win && !has_loss) return;
+    if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
+    OcrModels models(maa);
+    struct CountdownSample { int frame_index, seconds; };
+    constexpr CountdownSample win_samples[]={{337,115},{342,100},{395,101},{438,113},{212,80},{60,25}};
+    constexpr CountdownSample loss_samples[]={{38,35},{108,19}};
+    const auto check_package=[&](const fs::path& package,const char* package_label,const auto& samples) {
+        for(const auto& [frame_index,seconds] : samples) {
+            const auto observed=analyze_capture(load_arkocr_frame(package,frame_index),models);
+            const auto& countdown=observed.remaining_time;
+            if(observed.category!="ordinary_in_game" || countdown.status!="recognized" || countdown.value!=seconds)
+                throw Error("test_failed",std::string("Development countdown ")+package_label+" frame "+std::to_string(frame_index)+
+                    " expected "+std::to_string(seconds)+" seconds, got "+observed.category+"/"+countdown.status+
+                    "/"+(countdown.value ? std::to_string(*countdown.value) : "null")+" (raw: "+countdown.raw_text+")");
+        }
+        std::cout << "recognition: development countdown " << package_label << " frames "
+            << std::size(samples) << '/' << std::size(samples) << " passed\n";
+    };
+    if(has_win) check_package(win_package,"win package",win_samples);
+    if(has_loss) check_package(loss_package,"loss package",loss_samples);
+}
+
 void test_arkocr(const fs::path& root,const fs::path& png) {
     using Microsoft::WRL::ComPtr;
     auto check_hr=[](HRESULT result) { if(FAILED(result)) throw Error("test_failed","WIC synthetic image encoding failed"); };
@@ -195,6 +221,7 @@ void run_screen_rules_tests();
 void run_covenant_bar_tests();
 int run_recognition_tests() {
     try {
+        test_development_countdown();
         run_screen_rules_tests();
         run_covenant_bar_tests();
         {
