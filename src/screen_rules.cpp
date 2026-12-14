@@ -178,7 +178,6 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& escape=read(TextAnchor::CombatEscapeControl);
     const auto& view_control=read(TextAnchor::CombatViewControl);
     const auto& phase_animation=read(TextAnchor::CombatPhaseAnimation);
-    read(TextAnchor::EnemyProgress);
     const auto& flare=observations.transition_flare;
     evidence.push_back("transition_chevron_pixels="+std::to_string(observations.transition_chevron_pixels));
     const bool chevrons=observations.transition_chevron_pixels>=40 && !observations.countdown_present();
@@ -222,7 +221,8 @@ ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations)
     fields.round=parse_round(observations,fields.evidence);
     const auto& waiting=append_text_evidence(fields.evidence,text_anchor_name(TextAnchor::WaitingPhase),
         observations.text_at(TextAnchor::WaitingPhase));
-    const auto& progress=observations.text_at(TextAnchor::EnemyProgress);
+    // The same pill shows the phase text in rest and enemy progress in combat.
+    const auto& progress=observations.text_at(TextAnchor::RestPhase);
     fields.stage={Unknown{},FieldReason::UnreadableEnemyProgress,progress,observations.general_model};
     if(std::regex_match(progress.text,std::regex("[0-9]{1,3}/[0-9]{1,3}")) && progress.confidence>=.95) {
         const auto slash=progress.text.find('/');
