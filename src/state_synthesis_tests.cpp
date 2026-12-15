@@ -78,11 +78,40 @@ void tagged_fields() {
            replay.state.stage.observed_at == seconds(7) && replay.state.stage.supported_by == "frame-7",
            "An unconfirmed round must publish stage immediately and withhold funds.");
     replay.add(ordinary(8, {}, 2, Stage::Combat));
+    expect(replay.state.funds.value == 0 && replay.state.funds.observed_at == seconds(6) &&
+           replay.state.funds.supported_by == "frame-6",
+           "Funds without a round read must not replace confirmed funds while a round is pending.");
     replay.add(ordinary(9, 4));
     expect(replay.state.funds.value == 9 && replay.state.funds.observed_at == seconds(7) &&
            replay.state.funds.supported_by == "frame-7" && replay.state.stage.value == Stage::Combat &&
            replay.state.stage.observed_at == seconds(8) && replay.state.stage.supported_by == "frame-8",
            "Round confirmation must publish withheld funds and keep the latest stage evidence.");
+}
+
+void funds_before_round_confirmation() {
+    Session replay;
+    replay.add(ordinary(1, {}, 7, {}, 9));
+    expect(!replay.state.funds.value, "Funds with no known round must not publish.");
+    replay.add(ordinary(2, {}, {}, {}, 8));
+    expect(!replay.state.round.value && replay.state.combat_end.ends_at == seconds(10) && !replay.state.funds.value,
+           "Two agreeing timer reads must confirm before the round is known.");
+    replay.add(ordinary(3, 1));
+    replay.add(ordinary(4, 1));
+    expect(replay.state.round.value == 1 && !replay.state.funds.value,
+           "Round confirmation must not publish earlier funds with no known round.");
+}
+
+void abandoned_round_funds() {
+    Session replay;
+    replay.add(ordinary(1, 1));
+    replay.add(ordinary(2, 1));
+    replay.add(ordinary(3, 3, 7));
+    replay.add(ordinary(4, 2, 9));
+    replay.add(ordinary(5, 2, 9));
+    replay.add(ordinary(6, 3));
+    replay.add(ordinary(7, 3));
+    expect(replay.state.round.value == 3 && !replay.state.funds.value,
+           "A confirmed round must not publish funds from an abandoned candidate.");
 }
 
 void match_boundary() {
@@ -371,6 +400,8 @@ void admit_record() {
 void run_state_synthesis_tests() {
     round_confirmation();
     tagged_fields();
+    funds_before_round_confirmation();
+    abandoned_round_funds();
     match_boundary();
     countdown();
     next_round_rest_clears_countdown();
