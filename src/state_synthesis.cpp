@@ -164,12 +164,11 @@ SynthesisState step(SynthesisState state, const FrameObservation& frame, const S
             state.stage = {};
             state.combat_end = {};
         } else {
+            std::erase_if(state.round_readings, [&](const auto& entry) {
+                return entry.first != state.round.value && (!entry.first || entry.first != state.round.candidate);
+            });
             const auto tag = frame.round ? frame.round : state.round.value;
-            const bool round_changed = state.round.value != previous_round;
-            if (round_changed) {
-                state.round_readings.erase(state.round_readings.begin(), state.round_readings.lower_bound(state.round.value));
-                state.combat_end = {};
-            }
+            if (state.round.value != previous_round) state.combat_end = {};
             if (frame.stage) publish(state.stage, *frame.stage, frame);
             const bool non_combat_stage = frame.stage && frame.stage != Stage::Combat;
             if (non_combat_stage) {
@@ -177,10 +176,11 @@ SynthesisState step(SynthesisState state, const FrameObservation& frame, const S
                 for (auto& entry : state.round_readings) entry.second.countdown_candidate = {};
             }
 
+            const bool read_funds = frame.funds && (frame.round || (state.round.value && !state.round.candidate));
             const bool read_timer = frame.remaining_seconds && !non_combat_stage;
-            if ((frame.funds || read_timer) && tag >= state.round.value) {
+            if ((read_funds || read_timer) && tag >= state.round.value) {
                 auto& readings = state.round_readings[tag];
-                if (frame.funds) publish(readings.funds, *frame.funds, frame);
+                if (read_funds) publish(readings.funds, *frame.funds, frame);
                 if (read_timer && read_countdown(state, readings.countdown_candidate, frame, policy) &&
                     tag == state.round.value) {
                     const auto& next = readings.countdown_candidate;
