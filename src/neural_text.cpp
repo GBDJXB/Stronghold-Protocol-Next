@@ -152,7 +152,7 @@ TextObservation NeuralTextRecognizer::read(const Frame& frame,int x,int y,int wi
             if(!std::isfinite(step[c]) || step[c]<0 || step[c]>1.0001f) throw Error("recognition_model","Invalid OCR probabilities");
             if(step[c]>step[best]) best=c;
         }
-        if(best!=0 && best!=previous) {result.text+=p.dictionary[static_cast<size_t>(best)];result.confidence+=step[best];++count;}
+        if(best!=0 && best!=previous) {result.text+=p.dictionary[static_cast<size_t>(best)];result.confidence+=std::min(step[best],1.0f);++count;}
         previous=best;
     }
     if(count) result.confidence/=count;
