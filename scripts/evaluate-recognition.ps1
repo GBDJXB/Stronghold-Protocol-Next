@@ -242,5 +242,5 @@ $report = [ordered]@{
     unsafe_ordinary_predictions = @($rows | Where-Object { $_.unsafe_ordinary_prediction }).Count
     results = @($rows)
 }
-$report | ConvertTo-Json -Depth 90 | Set-Content -LiteralPath $outputPath -Encoding utf8
+$report | ConvertTo-Json -Depth 90 | Out-File -LiteralPath $outputPath -Encoding utf8 -NoClobber
 Write-Output $outputPath
