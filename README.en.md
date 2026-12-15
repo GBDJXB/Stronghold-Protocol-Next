@@ -78,7 +78,7 @@ The runtime and models come from an explicitly specified trusted local installat
 & ./scripts/recognition-regression.ps1 -Compare -Baseline <baseline-dir> -MaaRoot <maa-dir> [-Report <report.json>]
 ```
 
-Comparison is based on the exit code and stdout bytes. It returns 0 when everything matches; 1 when there are changes, listing each changed sample and its top-level fields; and 2 for parameter or environment errors. `-DatasetDirectory` is an array parameter, and `pwsh -File` cannot pass multiple values, so it must be invoked with `&` in a pwsh session.
+Comparison is based on the exit code and stdout bytes. It returns 0 when everything matches; 1 when there are changes, listing each changed sample and its top-level fields; and 2 for parameter or environment errors or when a baseline output's SHA-256 differs from the recorded hash. `-DatasetDirectory` is an array parameter, and `pwsh -File` cannot pass multiple values, so it must be invoked with `&` in a pwsh session.
 
 Overall recognition acceptance (#1) has not passed yet. In the latest frozen scoring (recognizer v10, 2026-12-07, two recorder packages not used for tuning), frames accepted as normal in-game had no misread round, funds, or remaining time. Screen classification got 3 frames wrong: two terrain description overlays were accepted as normal combat, and one fade transition was classified as out-of-game. See the [validation record](docs/arkocr-input.md#验证记录2026-12-07). The earlier v7 independent evaluation is in [that report](docs/ticket02-isolated-v7-validation-20261116.md). Classification success does not mean fields are correct, and phase, time, and funds are never filled with old values.
 

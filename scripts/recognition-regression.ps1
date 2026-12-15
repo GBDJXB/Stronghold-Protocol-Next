@@ -148,6 +148,12 @@ try {
             -not (Test-Path -LiteralPath (Join-Path $baselinePath $output) -PathType Leaf))) {
             throw "Invalid baseline output: $output"
         }
+        if ($Compare) {
+            $outputHash = (Get-FileHash -LiteralPath (Join-Path $baselinePath $output) -Algorithm SHA256).Hash
+            if ($outputHash -ne $sample.output_sha256) {
+                throw "Output $output SHA-256 does not match the baseline record."
+            }
+        }
     }
 
     $outputRoot = $baselinePath

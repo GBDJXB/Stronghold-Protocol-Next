@@ -76,7 +76,7 @@ C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold
 & ./scripts/recognition-regression.ps1 -Compare -Baseline <基准目录> -MaaRoot <MAA目录> [-Report <报告.json>]
 ```
 
-比较以退出码和 stdout 字节为准。全部一致时返回 0；有变化时返回 1，并逐个列出变化样本及其顶层字段；参数或环境错误时返回 2。`-DatasetDirectory` 是数组参数，`pwsh -File` 无法传入多个值，所以要在 pwsh 会话中用 `&` 调用。
+比较以退出码和 stdout 字节为准。全部一致时返回 0；有变化时返回 1，并逐个列出变化样本及其顶层字段；参数或环境错误，或基线输出的 SHA-256 与记录不符时返回 2。`-DatasetDirectory` 是数组参数，`pwsh -File` 无法传入多个值，所以要在 pwsh 会话中用 `&` 调用。
 
 整体识别验收（#1）尚未通过。最近一次冻结评分（识别器 v10，2026-12-07，两个未参与调参的录制器数据包）中，被接受为普通局内的画面，回合、资金和剩余时间没有误读；画面分类误判 3 帧，其中两帧地形说明浮层被接受为普通战斗，一帧淡出过渡被判为局外。见[验证记录](docs/arkocr-input.md#验证记录2026-12-07)。更早的 v7 独立评估见[该报告](docs/ticket02-isolated-v7-validation-20261116.md)。分类成功不代表字段正确，阶段、时间和资金不会以旧值补齐。
 
