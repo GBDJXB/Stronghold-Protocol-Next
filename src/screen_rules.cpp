@@ -181,7 +181,11 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& flare=observations.transition_flare;
     evidence.push_back("transition_chevron_pixels="+std::to_string(observations.transition_chevron_pixels));
     const bool chevrons=observations.transition_chevron_pixels>=40 && !observations.countdown_present();
-    if(flare.bloom>=50 || flare.max_bright_row>=40 || chevrons ||
+    // The rest caption is colored too, but it is not a combat transition.
+    const auto& pill=observations.phase_pill;
+    evidence.push_back("phase_pill_white="+std::to_string(pill.white)+";colored="+std::to_string(pill.colored));
+    const bool animated_pill=pill.colored>=300 && pill.white<80 && rest.text!="休息一下";
+    if(flare.bloom>=50 || flare.max_bright_row>=40 || chevrons || animated_pill ||
        (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos))
         return finish(Rejected{RejectReason::CombatTransitionAnimation});
     if(round.text=="回合" && round.confidence>=.95 &&

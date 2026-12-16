@@ -120,6 +120,18 @@ TransitionFlareCounts count_transition_flare(const ReferenceView& view) {
     }
     return {bloom,max_bright_row};
 }
+PhasePillCounts count_phase_pill(const ReferenceView& view) {
+    // The top-center pill: the combat count prints its total in white, while the
+    // start-of-combat icons and captions are drawn only in color.
+    const auto pill=view.crop({Anchor::Center,Dock::Top,860,26,200,42});
+    PhasePillCounts counts;
+    for(std::size_t at=0;at<pill.rgb.size();at+=3) {
+        const auto [low,high]=std::minmax({pill.rgb[at],pill.rgb[at+1],pill.rgb[at+2]});
+        if(low>=130 && high-low<=40) ++counts.white;
+        if(high>=150 && high-low>=90) ++counts.colored;
+    }
+    return counts;
+}
 struct CountdownCounts {
     int green_pixels=0;
     std::size_t glyph_runs=0;
@@ -375,6 +387,7 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     result.role_skill_headings=read_role_skill_headings(view,general);
     result.combat_structure=count_combat_structure(view);
     result.transition_flare=count_transition_flare(view);
+    result.phase_pill=count_phase_pill(view);
     result.transition_chevron_pixels=count_transition_chevron_pixels(view);
 
     auto& characters=models.characters();

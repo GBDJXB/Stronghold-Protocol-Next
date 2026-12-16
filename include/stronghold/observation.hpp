@@ -37,6 +37,9 @@ struct CombatStructureCounts {
 struct TransitionFlareCounts {
     int bloom = 0, max_bright_row = 0;
 };
+struct PhasePillCounts {
+    int white = 0, colored = 0;
+};
 struct FundsLayoutCounts {
     int yellow_icon_pixels = 0;
     bool outside_glyph = false;
@@ -49,6 +52,7 @@ struct ScreenObservations {
     std::array<TextObservation, static_cast<std::size_t>(TextAnchor::Count)> text;
     CombatStructureCounts combat_structure;
     TransitionFlareCounts transition_flare;
+    PhasePillCounts phase_pill;
     int transition_chevron_pixels = 0;
     FundsLayoutCounts funds_layout;
     int countdown_green_pixels = 0;

@@ -290,10 +290,24 @@ void run_screen_rules_tests() {
         chevrons.countdown_green_pixels=249;
         const auto transition=expect_rejected(chevrons,RejectReason::CombatTransitionAnimation,
             "unsupported_combat_transition_animation","Chevrons at threshold passed as ordinary combat");
-        check_equal(transition.evidence.back(),"transition_chevron_pixels=40",
+        check_equal(transition.evidence[transition.evidence.size()-2],"transition_chevron_pixels=40",
             "Chevron evidence missing from transition rejection");
         chevrons.countdown_green_pixels=250;
         classification<OrdinaryCombat>(classify(chevrons),"Chevrons overrode visible countdown digits");
+
+        auto animated=combat;
+        animated.phase_pill={79,300};
+        const auto animated_result=expect_rejected(animated,RejectReason::CombatTransitionAnimation,
+            "unsupported_combat_transition_animation","An animated status pill passed as ordinary combat");
+        check_equal(animated_result.evidence.back(),"phase_pill_white=79;colored=300",
+            "Status pill evidence missing from transition rejection");
+        animated.countdown_green_pixels=250;
+        expect_rejected(animated,RejectReason::CombatTransitionAnimation,
+            "unsupported_combat_transition_animation","A visible countdown hid the animated status pill");
+        animated.phase_pill={80,300};
+        classification<OrdinaryCombat>(classify(animated),"A pill with a white total was taken for an animation");
+        animated.phase_pill={0,299};
+        classification<OrdinaryCombat>(classify(animated),"An unreadable pill rejected ordinary combat");
 
         auto missing_control=combat;
         set(missing_control,TextAnchor::CombatViewControl,"",0);
@@ -343,6 +357,7 @@ void run_screen_rules_tests() {
             text_evidence("combat_view_control",combat.text_at(TextAnchor::CombatViewControl)),
             text_evidence("combat_phase_animation",combat.text_at(TextAnchor::CombatPhaseAnimation)),
             "transition_chevron_pixels=0",
+            "phase_pill_white=0;colored=0",
             "combat_structure_return_red=3000;counter_white=250;view_ring=48;visible_playfield_regions=6",
             text_evidence("round",combat.round_digits),
             text_evidence("waiting_phase",combat.text_at(TextAnchor::WaitingPhase)),
