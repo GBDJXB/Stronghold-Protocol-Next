@@ -132,6 +132,16 @@ PhasePillCounts count_phase_pill(const ReferenceView& view) {
     }
     return counts;
 }
+int count_boss_bar_red(const ReferenceView& view) {
+    // The boss bar replaces the round box. Its left end holds a red icon and red digits.
+    const auto crop=view.crop({Anchor::Center,Dock::Top,600,10,110,60});
+    int red=0;
+    for(std::size_t at=0;at<crop.rgb.size();at+=3) {
+        const int r=crop.rgb[at],g=crop.rgb[at+1],b=crop.rgb[at+2];
+        if(r>=170 && g<=110 && b<=90 && r-g>=80) ++red;
+    }
+    return red;
+}
 struct CountdownCounts {
     int green_pixels=0;
     std::size_t glyph_runs=0;
@@ -370,6 +380,7 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"combat_view_control",{Anchor::Right,Dock::Bottom,1702,928,69,35}},
     {"combat_phase_animation",{Anchor::Center,Dock::Top,936,27,112,40}},
     {"waiting_phase",{Anchor::Center,Dock::Bottom,817,1109,378,42}},
+    {"boss_progress",{Anchor::Center,Dock::Top,690,28,94,44}},
 });
 static_assert(text_regions.size()==static_cast<std::size_t>(TextAnchor::Count));
 }
@@ -390,6 +401,7 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     result.combat_structure=count_combat_structure(view);
     result.transition_flare=count_transition_flare(view);
     result.phase_pill=count_phase_pill(view);
+    result.boss_bar_red_pixels=count_boss_bar_red(view);
     result.transition_chevron_pixels=count_transition_chevron_pixels(view);
 
     auto& characters=models.characters();

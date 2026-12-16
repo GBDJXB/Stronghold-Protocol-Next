@@ -5,7 +5,7 @@ namespace stronghold {
 enum class ScreenCategory { Unknown, OutOfGame, OrdinaryInGame, SpecialInGame };
 enum class OutOfGameScreen { DifficultySelection, ProtocolEntry, MainMenu };
 enum class SpecialView { CovenantOverlay, RoleSkillOverlay };
-enum class OrdinaryReason { RestAnchors, CombatStructure };
+enum class OrdinaryReason { RestAnchors, CombatStructure, BossCombatStructure };
 enum class RejectReason {
     UnsupportedDimensions, LoadingFeedback, ReconnectOverlay, ResultOverlay,
     SelectedOperator, GoalTooltip, InformationPage,
@@ -15,11 +15,13 @@ enum class RejectReason {
 struct OutOfGame { OutOfGameScreen screen; };
 struct OrdinaryRest {};
 struct OrdinaryCombat {};
+// Combat with the boss health bar, which covers the round box.
+struct BossCombat {};
 struct Special {
     SpecialView view;
 };
 struct Rejected { RejectReason reason; };
-using Classification = std::variant<OutOfGame, OrdinaryRest, OrdinaryCombat, Special, Rejected>;
+using Classification = std::variant<OutOfGame, OrdinaryRest, OrdinaryCombat, BossCombat, Special, Rejected>;
 struct ClassifiedScreen {
     Classification classification;
     std::vector<std::string> evidence;
@@ -32,7 +34,8 @@ enum class FieldReason {
     UnreadableFunds, FundsIconNotSupported, FundsGlyphOutsideInterior,
     StableRestFundsText, UnreadableEnemyProgress, UnfinishedEnemyProgressAnchors,
     CompletedEnemyProgressWithoutPhaseAnchor, FinishedWaitingText, UnreadableTvTimer,
-    RectifiedTvSecondsText, RoundBoxDigits, UnreadableRound, CountdownDigits, UnreadableCountdown
+    RectifiedTvSecondsText, RoundBoxDigits, UnreadableRound, RoundCoveredByBossBar,
+    CountdownDigits, UnreadableCountdown
 };
 template <class T> struct Recognized { T value; };
 struct Unknown {};
@@ -49,6 +52,7 @@ struct ParsedFields {
 };
 ParsedFields parse_fields(OrdinaryRest screen, const ScreenObservations& observations);
 ParsedFields parse_fields(OrdinaryCombat screen, const ScreenObservations& observations);
+ParsedFields parse_fields(BossCombat screen, const ScreenObservations& observations);
 
 const char* name(ScreenCategory category);
 const char* name(SpecialView view);

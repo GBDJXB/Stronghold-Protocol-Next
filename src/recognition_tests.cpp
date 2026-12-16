@@ -35,6 +35,9 @@ void test_development_fields() {
         {148,"unknown",transition,{}},{210,"unknown",transition,{}},{492,"unknown",transition,{}},
         {16,"unknown","insufficient_supported_text",{}},{87,"unknown","unsupported_result_overlay",{}},
         {123,"unknown",transition,{}},{276,"unknown","insufficient_supported_text",{}},
+        {493,"ordinary_in_game","boss_bar_combat_control_and_playfield_structure",{}},
+        {504,"ordinary_in_game","boss_bar_combat_control_and_playfield_structure",{}},
+        {502,"unknown","unsupported_selected_operator",{}},{505,"unknown","unsupported_result_overlay",{}},
         {305,"special_in_game","covenant_panel_activation",{}},
         {118,"ordinary_in_game",rest,3},{228,"ordinary_in_game",rest,11},
         {456,"ordinary_in_game",rest,11},{485,"ordinary_in_game",rest,0},{471,"ordinary_in_game",rest,{}}};

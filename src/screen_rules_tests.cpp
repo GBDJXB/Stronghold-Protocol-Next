@@ -337,6 +337,40 @@ void run_screen_rules_tests() {
         animated.phase_pill={0,299};
         classification<OrdinaryCombat>(classify(animated),"An unreadable pill rejected ordinary combat");
 
+        auto boss=blank_observations();
+        set(boss,TextAnchor::CombatEscapeControl,"ESC",.95);
+        set(boss,TextAnchor::CombatViewControl,"查看",.95);
+        set(boss,TextAnchor::BossProgress,"8/15",.95);
+        boss.phase_pill={0,900};
+        boss.combat_structure={3000,250,48,6};
+        boss.countdown_green_pixels=250;
+        boss.countdown_glyph_runs=2;
+        boss.countdown_digits={"96",.95};
+        boss.boss_bar_red_pixels=149;
+        check(!std::holds_alternative<BossCombat>(classify(boss).classification),"A few red pixels were taken for a boss bar");
+        boss.boss_bar_red_pixels=150;
+        classification<BossCombat>(classify(boss),"Boss combat was not classified");
+        const auto boss_fields=parse_fields(BossCombat{},boss);
+        expect_unknown(boss_fields.round,FieldReason::RoundCoveredByBossBar,
+            "round_covered_by_boss_bar","The boss bar covers the round box, yet a round was reported");
+        check(expect_recognized(boss_fields.stage,FieldReason::UnfinishedEnemyProgressAnchors,
+            "unfinished_enemy_progress_anchors","Boss combat stage was not recognized")==Stage::Combat,
+            "Boss combat stage changed");
+        check(expect_recognized(boss_fields.remaining_time,FieldReason::CountdownDigits,
+            "countdown_digits","Boss combat countdown was not recognized")==96,"Boss combat countdown changed");
+        auto boss_start=boss;
+        boss_start.countdown_green_pixels=249;
+        expect_rejected(boss_start,RejectReason::CombatTransitionAnimation,
+            "unsupported_combat_transition_animation","The boss entrance passed as boss combat");
+        auto covered_boss=boss;
+        covered_boss.combat_structure.visible_regions=5;
+        expect_rejected(covered_boss,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","Boss combat under a panel was accepted");
+        auto boss_result=boss;
+        set(boss_result,TextAnchor::ResultOverlay,"作战结束",.95);
+        expect_rejected(boss_result,RejectReason::ResultOverlay,
+            "unsupported_result_overlay","The boss result passed as boss combat");
+
         auto missing_control=combat;
         set(missing_control,TextAnchor::CombatViewControl,"",0);
         const auto missing_result=classify(missing_control);

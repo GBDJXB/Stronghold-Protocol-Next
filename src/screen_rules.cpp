@@ -65,7 +65,8 @@ const char* reason_name(SpecialView view) {
 }
 const char* reason_name(OrdinaryReason reason) {
     static constexpr const char* names[]{
-        "stable_rest_text_anchors","reviewed_combat_control_and_playfield_structure"
+        "stable_rest_text_anchors","reviewed_combat_control_and_playfield_structure",
+        "boss_bar_combat_control_and_playfield_structure"
     };
     return enum_name(reason,names);
 }
@@ -84,7 +85,7 @@ const char* reason_name(FieldReason reason) {
         "unreadable_funds","funds_icon_not_supported","funds_glyph_outside_interior",
         "stable_rest_funds_text","unreadable_enemy_progress","unfinished_enemy_progress_anchors",
         "completed_enemy_progress_without_phase_anchor","finished_waiting_text","unreadable_tv_timer",
-        "rectified_tv_seconds_text","round_box_digits","unreadable_round","countdown_digits","unreadable_countdown"
+        "rectified_tv_seconds_text","round_box_digits","unreadable_round","round_covered_by_boss_bar","countdown_digits","unreadable_countdown"
     };
     return enum_name(reason,names);
 }
@@ -192,6 +193,16 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const bool animated_pill=pill.colored>=300 && pill.white<80 && rest.text!="休息一下";
     // Setup steps, reward choices and loading art can match the pixel checks but have no round label.
     const bool round_hud=round.text.starts_with("回");
+    const bool combat_controls=escape.text=="ESC" && escape.confidence>=.95 &&
+        view_control.text=="查看" && view_control.confidence>=.95;
+    // Checked before the transitions: the bar fills the pill area with red.
+    if(observations.boss_bar_red_pixels>=150) {
+        evidence.push_back("boss_bar_red_pixels="+std::to_string(observations.boss_bar_red_pixels));
+        if(!observations.countdown_present()) return finish(Rejected{RejectReason::CombatTransitionAnimation});
+        if(combat_controls && visible_combat_structure(observations.combat_structure,evidence))
+            return finish(BossCombat{});
+        return finish(Rejected{RejectReason::InsufficientSupportedText});
+    }
     if(round_hud && (flare.bloom>=50 || flare.max_bright_row>=40 || chevrons || animated_pill ||
        (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos)))
         return finish(Rejected{RejectReason::CombatTransitionAnimation});
@@ -203,8 +214,7 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         evidence.push_back("rest_funds_icon_pixels="+std::to_string(icon)+";visible_playfield_regions="+std::to_string(regions));
         if(icon>=funds_icon_min_pixels && regions==6) return finish(OrdinaryRest{});
     }
-    if(round.text=="回合" && round.confidence>=.95 &&
-       escape.text=="ESC" && escape.confidence>=.95 && view_control.text=="查看" && view_control.confidence>=.95 &&
+    if(round.text=="回合" && round.confidence>=.95 && combat_controls &&
        visible_combat_structure(observations.combat_structure,evidence))
         return finish(OrdinaryCombat{});
     return finish(Rejected{RejectReason::InsufficientSupportedText});
@@ -230,13 +240,15 @@ ParsedFields parse_fields(OrdinaryRest,const ScreenObservations& observations) {
     return fields;
 }
 
-ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations) {
+namespace {
+// Everything below the round box is the same in ordinary and boss combat.
+ParsedFields parse_combat(const ScreenObservations& observations,Field<int> round,
+                          const TextObservation& progress,std::vector<std::string> evidence) {
     ParsedFields fields;
-    fields.round=parse_round(observations,fields.evidence);
+    fields.evidence=std::move(evidence);
+    fields.round=std::move(round);
     const auto& waiting=append_text_evidence(fields.evidence,text_anchor_name(TextAnchor::WaitingPhase),
         observations.text_at(TextAnchor::WaitingPhase));
-    // The same pill shows the phase text in rest and enemy progress in combat.
-    const auto& progress=observations.text_at(TextAnchor::RestPhase);
     fields.stage={Unknown{},FieldReason::UnreadableEnemyProgress,progress,observations.general_model};
     if(std::regex_match(progress.text,std::regex("[0-9]{1,3}/[0-9]{1,3}")) && progress.confidence>=.95) {
         const auto slash=progress.text.find('/');
@@ -267,5 +279,20 @@ ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations)
         fields.remaining_time.reason=FieldReason::RectifiedTvSecondsText;
     }
     return fields;
+}
+}
+
+ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations) {
+    std::vector<std::string> evidence;
+    auto round=parse_round(observations,evidence);
+    // The same pill shows the phase text in rest and enemy progress in combat.
+    return parse_combat(observations,std::move(round),observations.text_at(TextAnchor::RestPhase),std::move(evidence));
+}
+
+ParsedFields parse_fields(BossCombat,const ScreenObservations& observations) {
+    std::vector<std::string> evidence;
+    const auto& progress=append_text_evidence(evidence,text_anchor_name(TextAnchor::BossProgress),
+        observations.text_at(TextAnchor::BossProgress));
+    return parse_combat(observations,{Unknown{},FieldReason::RoundCoveredByBossBar,{},{}},progress,std::move(evidence));
 }
 }
