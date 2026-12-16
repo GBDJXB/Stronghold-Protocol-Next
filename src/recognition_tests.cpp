@@ -84,6 +84,15 @@ void test_development_fields() {
                 << '/' << stage.reason << " (raw: " << stage.raw_text << ")\n";
         }
     };
+    if(has_win) {
+        const auto observed=analyze_capture(load_arkocr_frame(win_package,499),models);
+        const std::vector<std::pair<std::string,std::optional<int>>> expected{
+            {"莱塔尼亚",264},{"奥术",35},{"远见",10},{"绝技",{}},{"奇迹",26},{"卡西米尔",16},{"精准",0}};
+        std::vector<std::pair<std::string,std::optional<int>>> read;
+        for(const auto& entry : observed.covenant_layers) read.emplace_back(entry.name,entry.layers);
+        if(read!=expected) throw Error("test_failed","Development covenant layers changed: "+covenant_layers_json(observed.covenant_layers));
+        std::cout << "recognition: development covenant layers passed\n";
+    }
     if(has_win) check_package(win_package,"win package",win_samples,win_stages,win_screens);
     if(has_loss) check_package(loss_package,"loss package",loss_samples,loss_stages,loss_screens);
     std::cout << "recognition: development stage frames "
@@ -392,6 +401,9 @@ int run_recognition_tests() {
         synthetic.stage={"recognized","combat",.99,"synthetic_fixture","0/3",std::string(64,'a'),std::string(64,'b')};
         synthetic.remaining_time={"recognized",47,.99,"synthetic_fixture","47",std::string(64,'c'),std::string(64,'d')};
         synthetic.covenant_bar=classify_covenant_bar({{570.0710823,690.1,810.05,930.6,1049.95,1169.9,1289.9},false,true});
+        for(const double center : synthetic.covenant_bar.rings.full_centers)
+            synthetic.covenant_layers.push_back({center,"盟约",.9871234567,{},"",0,CovenantLayersReason::NoCount});
+        synthetic.covenant_layers[1]={690.1,"奥术",.99,264,"264",.98,CovenantLayersReason::CountDigits};
         const auto record_file=save_state_record(synthetic,root / L"states");
         const auto state=load_state_record(record_file);
         const auto& state_source=std::get<WgcRecordSource>(state.source);
@@ -412,6 +424,7 @@ int run_recognition_tests() {
            state.covenant_bar.alignment!=CovenantBarAlignment::LeftAligned ||
            state.covenant_bar.reason!=CovenantBarReason::Recognized)
             throw Error("test_failed","State lost the covenant bar observation");
+        if(state.covenant_layers!=synthetic.covenant_layers) throw Error("test_failed","State lost the covenant layers");
         std::cout << "state: covenant bar rings, lattice, alignment and reason round-trip exactly passed\n";
         std::cout << "state: recognized value reloads as historical with source passed\n";
         const auto unknown_file=save_state_record(observation,root / L"states");
@@ -511,7 +524,7 @@ int run_recognition_tests() {
             {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<content;}
             const auto legacy=load_state_record(corrupt);
             if(legacy.covenant_bar.reason!=CovenantBarReason::ScreenNotSupported || legacy.covenant_bar.alignment ||
-               !legacy.covenant_bar.rings.full_centers.empty())
+               !legacy.covenant_bar.rings.full_centers.empty() || !legacy.covenant_layers.empty())
                 throw Error("test_failed","Record without covenant bar did not load as not detected");
             auto outside=observation;
             outside.covenant_bar.reason=CovenantBarReason::NoRings;
@@ -526,6 +539,23 @@ int run_recognition_tests() {
             {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<content;}
             state_error("state_invalid",[&]{load_state_record(corrupt);});
             if(fs::exists(root/L"invalid-covenant-output")) throw Error("test_failed","Invalid covenant state was published");
+        }
+        bad_state("\"layers\":264","\"layers\":null","state_invalid");
+        bad_state("\"layers\":264","\"layers\":-1","state_invalid");
+        bad_state("\"reason\":\"count_digits\"","\"reason\":\"no_count\"","state_invalid");
+        bad_state("\"reason\":\"count_digits\"","\"reason\":\"unsupported\"","state_invalid");
+        bad_state("\"covenant_layers\":[{\"center\":570.0710823","\"covenant_layers\":[{\"center\":571","state_invalid");
+        bad_state("\"name_confidence\":0.99,","\"name_confidence\":1.5,","state_invalid");
+        {
+            // Records of recognizer v12 to v16 have the bar without layers.
+            auto content=original_state;
+            const auto begin=content.find(",\"covenant_layers\":"), end=content.find(",\"evidence\":");
+            if(begin==std::string::npos || end<begin) throw Error("test_failed","Covenant layers fixture missing");
+            content.erase(begin,end-begin);
+            {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<content;}
+            const auto legacy=load_state_record(corrupt);
+            if(!legacy.covenant_layers.empty() || legacy.covenant_bar.rings.full_centers.size()!=7)
+                throw Error("test_failed","Record without covenant layers did not keep its bar");
         }
         std::cout << "state: covenant bar validation, unknown-name rejection and pre-v12 records passed\n";
         bad_state("\"remaining_time\":","\"missing_remaining_time\":","state_invalid");

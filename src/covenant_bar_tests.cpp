@@ -1,4 +1,5 @@
 #include "stronghold/covenant_bar_detection.hpp"
+#include "stronghold/covenant_layers.hpp"
 #include "stronghold/analysis.hpp"
 #include "stronghold/recognition.hpp"
 #include <Windows.h>
@@ -195,7 +196,50 @@ void test_development_labels() {
     std::cout << "recognition: covenant bar development package labels passed\n";
 }
 }
+namespace {
+void test_layers() {
+    const auto parse=[](const TextObservation& name,const CovenantCountInk& ink,const TextObservation& count) {
+        return parse_covenant_layers(570,name,ink,count);
+    };
+    const TextObservation name{"奥术",.95};
+    const CovenantCountInk two{{},80,0,2,false};
+    const auto expect_layers=[&](const CovenantLayers& result,std::optional<int> layers,CovenantLayersReason reason,const char* label) {
+        expect(result.layers==layers && result.reason==reason && result.center==570,std::string("Covenant layers: ")+label);
+    };
+    using Reason=CovenantLayersReason;
+    expect_layers(parse(name,two,{"35",.95}),35,Reason::CountDigits,"two digits");
+    expect_layers(parse(name,{{},80,0,1,false},{"0",.95}),0,Reason::CountDigits,"zero is a count");
+    expect_layers(parse(name,{{},200,0,3,false},{"264",.95}),264,Reason::CountDigits,"three digits");
+    expect_layers(parse({"奥术",.949},two,{"35",.99}),{},Reason::UnreadableName,"a count without a sure name");
+    expect_layers(parse({"V奥术",.99},two,{"35",.99}),{},Reason::UnreadableName,"a letter in the name");
+    expect_layers(parse(name,{},{}),{},Reason::NoCount,"no number is not zero");
+    expect_layers(parse(name,{{},0,10,0,false},{}),{},Reason::TemporaryCount,"an orange number alone");
+    expect_layers(parse(name,{{},80,10,2,false},{"35",.99}),{},Reason::TemporaryCount,"an orange number beside a white one");
+    expect_layers(parse(name,two,{"35",.949}),{},Reason::UnreadableCount,"low confidence");
+    expect_layers(parse(name,two,{"3",.99}),{},Reason::UnreadableCount,"a dropped digit");
+    expect_layers(parse(name,two,{"3A",.99}),{},Reason::UnreadableCount,"a letter");
+    expect_layers(parse(name,two,{"05",.99}),{},Reason::UnreadableCount,"a leading zero");
+    expect_layers(parse(name,{{},80,0,2,true},{"35",.99}),{},Reason::UnreadableCount,"ink cut off at the edge");
+
+    // Two light strokes over a cyan ring, one gray stroke pixel and one orange block.
+    Frame frame{1920,1200,std::vector<std::uint8_t>(1920*1200*3)};
+    const auto fill=[&](int x,int y,int width,int height,std::array<std::uint8_t,3> color) {
+        for(int row=y;row<y+height;++row) for(int column=x;column<x+width;++column)
+            std::copy(color.begin(),color.end(),frame.rgb.begin()+(static_cast<std::ptrdiff_t>(row)*1920+column)*3);
+    };
+    fill(540,150,60,18,{0,220,170});
+    fill(562,152,3,12,{255,255,255});
+    fill(572,152,3,12,{182,182,182});
+    fill(580,152,3,12,{120,118,116});
+    const auto ink=covenant_count_ink(ReferenceView(frame),570.2);
+    expect(ink.pixels==72 && ink.glyph_runs==2 && ink.orange_pixels==0 && !ink.touches_edge,"Covenant count ink isolation");
+    fill(584,152,3,12,{240,150,40});
+    expect(covenant_count_ink(ReferenceView(frame),570.2).orange_pixels==36,"Covenant orange ink");
+    std::cout << "recognition: covenant layers parsing and number ink passed\n";
+}
+}
 void run_covenant_bar_tests() {
+    test_layers();
     test_classification();
     test_synthetic_detection();
     test_development_labels();

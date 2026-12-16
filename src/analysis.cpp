@@ -43,6 +43,7 @@ Analysis analyze_capture(LoadedCapture source, OcrModels& models) {
                 std::is_same_v<Screen,BossCombat> ? OrdinaryReason::BossCombatStructure :
                 OrdinaryReason::CombatStructure);
             result.covenant_bar=observe_covenant_bar(frame);
+            result.covenant_layers=read_covenant_layers(view,result.covenant_bar.rings,models);
             return parse_fields(screen,observations);
         }
         return std::nullopt;

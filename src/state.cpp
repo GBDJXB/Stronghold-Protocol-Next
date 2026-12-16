@@ -108,6 +108,21 @@ void validate_covenant_bar(const CovenantBarObservation& bar,const std::string& 
     if(bar.alignment!=expected.alignment) invalid("covenant_bar.alignment");
     if(bar.lattice_x!=expected.lattice_x) invalid("covenant_bar.lattice_x");
 }
+constexpr std::array covenant_layers_reasons{CovenantLayersReason::CountDigits,CovenantLayersReason::UnreadableName,
+    CovenantLayersReason::NoCount,CovenantLayersReason::TemporaryCount,CovenantLayersReason::UnreadableCount};
+void validate_covenant_layers(const std::vector<CovenantLayers>& layers,const CovenantRingRow& rings) {
+    // Records saved before recognizer v17 have rings but no layers.
+    if(layers.empty()) return;
+    if(layers.size()!=rings.full_centers.size()) invalid("covenant_layers");
+    for(std::size_t i=0;i<layers.size();++i) {
+        const auto& entry=layers[i];
+        if(entry.center!=rings.full_centers[i]) invalid("covenant_layers.center");
+        for(const double confidence : {entry.name_confidence,entry.count_confidence})
+            if(!std::isfinite(confidence)||confidence<0||confidence>1) invalid("covenant_layers.confidence");
+        const bool recognized=entry.reason==CovenantLayersReason::CountDigits;
+        if(recognized!=entry.layers.has_value()||(recognized&&(*entry.layers<0||entry.name.empty()))) invalid("covenant_layers.layers");
+    }
+}
 void validate(const StateRecord& r) {
     if(r.id.empty()) invalid("id");
     if(r.observation_status!="historical") invalid("observation_status");
@@ -143,6 +158,7 @@ void validate(const StateRecord& r) {
         if(!f.value||*f.value<0||f.model_sha256.empty()||f.dictionary_sha256.empty()||r.runtime_version.empty()||r.category!="ordinary_in_game") invalid("funds.recognized");
     } else if(f.status!="unknown"||f.value) invalid("funds.status/value");
     validate_covenant_bar(r.covenant_bar,r.category);
+    validate_covenant_layers(r.covenant_layers,r.covenant_bar.rings);
     if(r.source_metadata_json.size()>metadata_limit) throw Error("state_resource_limit","Source metadata exceeds limit");
     const auto metadata=JsonObject::Parse(winrt::hstring(wide(r.source_metadata_json)));
     std::visit([&](const auto& source) { validate_source(source,metadata); },r.source);
@@ -171,7 +187,8 @@ std::string serialize(const StateRecord& r) {
         ",\"model_sha256\":"+quote_json(r.model_sha256)+",\"dictionary_sha256\":"+quote_json(r.dictionary_sha256);
     s+=",\"round\":"+extra(r.round,r.round.value?std::to_string(*r.round.value):"null");
     s+=",\"funds\":"+extra(r.funds,r.funds.value?std::to_string(*r.funds.value):"null");
-    s+=",\"stage\":"+extra(r.stage,r.stage.value?quote_json(*r.stage.value):"null")+",\"remaining_time_unit\":\"seconds\",\"remaining_time\":"+extra(r.remaining_time,r.remaining_time.value?std::to_string(*r.remaining_time.value):"null")+",\"covenant_bar\":"+covenant_bar_json(r.covenant_bar)+",\"evidence\":[";
+    s+=",\"stage\":"+extra(r.stage,r.stage.value?quote_json(*r.stage.value):"null")+",\"remaining_time_unit\":\"seconds\",\"remaining_time\":"+extra(r.remaining_time,r.remaining_time.value?std::to_string(*r.remaining_time.value):"null")+",\"covenant_bar\":"+covenant_bar_json(r.covenant_bar)+
+        ",\"covenant_layers\":"+covenant_layers_json(r.covenant_layers)+",\"evidence\":[";
     for(size_t i=0;i<r.evidence.size();++i) {if(i)s+=',';s+=quote_json(r.evidence[i]);} return s+"]}";
 }
 CovenantBarObservation read_covenant_bar(const JsonObject& o) {
@@ -198,6 +215,28 @@ CovenantBarObservation read_covenant_bar(const JsonObject& o) {
     }
     result.rings.partial_left=boolean(rings,"partial_left");
     result.rings.partial_right=boolean(rings,"partial_right");
+    return result;
+}
+std::vector<CovenantLayers> read_covenant_layers(const JsonObject& o) {
+    std::vector<CovenantLayers> result;
+    if(!o.HasKey(L"covenant_layers")) return result;
+    for(auto item:member(o,"covenant_layers",JsonValueType::Array).GetArray()) {
+        if(item.ValueType()!=JsonValueType::Object) invalid("covenant_layers");
+        const auto entry=item.GetObject();
+        CovenantLayers layers{number(entry,"center"),text(entry,"name"),number(entry,"name_confidence"),{},
+            text(entry,"count_text"),number(entry,"count_confidence")};
+        if(!entry.HasKey(L"layers")) invalid("covenant_layers.layers");
+        if(entry.GetNamedValue(L"layers").ValueType()!=JsonValueType::Null) {
+            const auto value=number(entry,"layers");
+            if(std::trunc(value)!=value||value<0||value>INT_MAX) invalid("covenant_layers.layers");
+            layers.layers=static_cast<int>(value);
+        }
+        const auto reason=text(entry,"reason");
+        const auto known=std::find_if(covenant_layers_reasons.begin(),covenant_layers_reasons.end(),[&](auto value){return reason==reason_name(value);});
+        if(known==covenant_layers_reasons.end()) invalid("covenant_layers.reason");
+        layers.reason=*known;
+        result.push_back(std::move(layers));
+    }
     return result;
 }
 StateRecord parse(const std::string& content) {
@@ -241,6 +280,7 @@ StateRecord parse(const std::string& content) {
             double n=number(timer,"value");if(std::trunc(n)!=n||n<0||n>999) invalid("remaining_time.value");r.remaining_time.value=static_cast<int>(n);
         }
         r.covenant_bar=read_covenant_bar(o);
+        r.covenant_layers=read_covenant_layers(o);
         for(auto item:member(o,"evidence",JsonValueType::Array).GetArray()) {if(item.ValueType()!=JsonValueType::String) invalid("evidence");r.evidence.push_back(winrt::to_string(item.GetString()));}
         validate(r);return r;
     } catch(const winrt::hresult_error&) {throw Error("state_invalid","Malformed or inconsistent state JSON");}
@@ -259,7 +299,7 @@ fs::path save_state_record(const Analysis& a,const fs::path& output) {
         r.source=WgcRecordSource{a.source.id,capture.requested_at,capture.completed_at,directory};
     }
     r.category=a.category;r.special_view=a.special_view;r.reason=a.reason;r.recognizer_version=a.recognizer_version;r.runtime_version=a.runtime_version;r.model_sha256=a.model_sha256;r.dictionary_sha256=a.dictionary_sha256;r.evidence=a.evidence;r.funds=a.funds;r.stage=a.stage;r.remaining_time=a.remaining_time;
-    r.round=a.round;r.covenant_bar=a.covenant_bar;
+    r.round=a.round;r.covenant_bar=a.covenant_bar;r.covenant_layers=a.covenant_layers;
     // Reuse the public-load validation contract before any filesystem mutation.
     const auto content=serialize(r);if(content.size()>record_limit) throw Error("state_resource_limit","State exceeds size limit");parse(content);
     std::error_code ec;fs::create_directories(output,ec);if(ec) throw Error("state_io","Cannot create state output directory");

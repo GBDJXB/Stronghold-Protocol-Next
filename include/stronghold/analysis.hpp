@@ -1,6 +1,6 @@
 #pragma once
 #include "stronghold/neural_text.hpp"
-#include "stronghold/covenant_bar.hpp"
+#include "stronghold/covenant_layers.hpp"
 #include <optional>
 namespace stronghold {
 struct NumericObservation {
@@ -26,7 +26,8 @@ struct Analysis {
     std::string category = "unknown", special_view, reason;
     std::vector<std::string> evidence;
     CovenantBarObservation covenant_bar;
-    std::string recognizer_version = "maa-structure-core-special-v16", runtime_version, model_sha256, dictionary_sha256;
+    std::vector<CovenantLayers> covenant_layers;
+    std::string recognizer_version = "maa-structure-core-special-v17", runtime_version, model_sha256, dictionary_sha256;
 };
 Analysis analyze_capture(LoadedCapture source, OcrModels& models);
 Analysis analyze_capture_archive(const fs::path& directory, OcrModels& models);

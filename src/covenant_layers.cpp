@@ -1,0 +1,111 @@
+#include "stronghold/covenant_layers.hpp"
+#include "stronghold/observation.hpp"
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+namespace stronghold {
+namespace {
+// 1920x1080 reference pixels around a ring center; the ring row is at y 132.
+constexpr int count_half_width=27, count_top=149, count_height=21;
+constexpr int name_half_width=48, name_top=173, name_height=27;
+constexpr int max_count=999;
+
+// Captions are Chinese only. Map texture beside one can read as a letter or digit.
+bool readable_name(const TextObservation& name) {
+    return name.confidence>=.95 && !name.text.empty() &&
+        std::none_of(name.text.begin(),name.text.end(),[](char byte) { return static_cast<unsigned char>(byte)<0x80; });
+}
+}
+
+CovenantCountInk covenant_count_ink(const ReferenceView& view,double center) {
+    const auto x=static_cast<int>(std::lround(center))-count_half_width;
+    const auto crop=view.crop({Anchor::Center,Dock::Top,x,count_top,2*count_half_width,count_height});
+    CovenantCountInk ink;
+    ink.glyphs={crop.width,crop.height,std::vector<std::uint8_t>(crop.rgb.size())};
+    std::vector<bool> columns(static_cast<std::size_t>(crop.width));
+    for(int y=0;y<crop.height;++y) for(int column=0;column<crop.width;++column) {
+        const auto at=(static_cast<std::size_t>(y)*crop.width+column)*3;
+        const int r=crop.rgb[at],g=crop.rgb[at+1],b=crop.rgb[at+2];
+        if(r>=180 && r-b>=120 && r>g) ++ink.orange_pixels;
+        // Digits are white on an active covenant and light gray otherwise; the gray stroke is darker.
+        if(std::min({r,g,b})<140 || std::max({r,g,b})-std::min({r,g,b})>40) continue;
+        ++ink.pixels;
+        std::fill_n(ink.glyphs.rgb.data()+at,3,std::uint8_t{255});
+        columns[static_cast<std::size_t>(column)]=true;
+    }
+    bool previous=false;
+    for(const bool column : columns) {
+        if(column && !previous) ++ink.glyph_runs;
+        previous=column;
+    }
+    ink.touches_edge=columns.front() || columns.back();
+    return ink;
+}
+
+CovenantLayers parse_covenant_layers(double center,const TextObservation& name,
+                                     const CovenantCountInk& ink,const TextObservation& count) {
+    CovenantLayers result{center,name.text,name.confidence,{},count.text,count.confidence};
+    if(!readable_name(name)) {
+        result.reason=CovenantLayersReason::UnreadableName;
+    } else if(ink.orange_pixels>=10) {
+        result.reason=CovenantLayersReason::TemporaryCount;
+    } else if(ink.pixels==0) {
+        result.reason=CovenantLayersReason::NoCount;
+    } else {
+        result.reason=CovenantLayersReason::UnreadableCount;
+        int value=0;
+        const auto* end=count.text.data()+count.text.size();
+        const auto parsed=std::from_chars(count.text.data(),end,value);
+        if(!ink.touches_edge && count.confidence>=.95 && count.text.size()==ink.glyph_runs &&
+           parsed.ec==std::errc{} && parsed.ptr==end && value>=0 && value<=max_count &&
+           std::to_string(value)==count.text) {
+            result.layers=value;
+            result.reason=CovenantLayersReason::CountDigits;
+        }
+    }
+    return result;
+}
+
+std::vector<CovenantLayers> read_covenant_layers(const ReferenceView& view,const CovenantRingRow& rings,OcrModels& models) {
+    std::vector<CovenantLayers> result;
+    for(const double center : rings.full_centers) {
+        const auto x=static_cast<int>(std::lround(center))-name_half_width;
+        const auto caption=view.crop({Anchor::Center,Dock::Top,x,name_top,2*name_half_width,name_height});
+        const auto name=models.general().read(caption,0,0,caption.width,caption.height);
+        const auto ink=covenant_count_ink(view,center);
+        const auto count=ink.pixels==0 ? TextObservation{} :
+            models.characters().read(ink.glyphs,0,0,ink.glyphs.width,ink.glyphs.height);
+        result.push_back(parse_covenant_layers(center,name,ink,count));
+    }
+    return result;
+}
+
+const char* reason_name(CovenantLayersReason reason) {
+    switch(reason) {
+    case CovenantLayersReason::CountDigits: return "count_digits";
+    case CovenantLayersReason::UnreadableName: return "unreadable_name";
+    case CovenantLayersReason::NoCount: return "no_count";
+    case CovenantLayersReason::TemporaryCount: return "temporary_count_not_supported";
+    case CovenantLayersReason::UnreadableCount: return "unreadable_count";
+    }
+    return "";
+}
+
+std::string covenant_layers_json(const std::vector<CovenantLayers>& layers) {
+    const auto number=[](double value) {
+        char buffer[32];
+        return std::string(buffer,std::to_chars(buffer,buffer+sizeof buffer,value).ptr);
+    };
+    std::string result="[";
+    for(const auto& entry : layers) {
+        if(result.size()>1) result+=',';
+        result+="{\"center\":"+number(entry.center)+",\"name\":"+quote_json(entry.name)+
+            ",\"name_confidence\":"+number(entry.name_confidence)+
+            ",\"layers\":"+(entry.layers ? std::to_string(*entry.layers) : "null")+
+            ",\"count_text\":"+quote_json(entry.count_text)+",\"count_confidence\":"+number(entry.count_confidence)+
+            ",\"reason\":"+quote_json(reason_name(entry.reason))+"}";
+    }
+    return result+"]";
+}
+}
