@@ -14,6 +14,8 @@ import tempfile
 import bs4
 from bs4 import BeautifulSoup
 
+from knowledge_snapshot_ids import valid_snapshot_id
+
 FORMAT_VERSION = 1
 EXTRACTOR_VERSION = '1.0.0'
 
@@ -392,8 +394,7 @@ def main():
         command.add_argument('--snapshot-id', required=True)
     args = parser.parse_args()
     try:
-        require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,99}', args.snapshot_id) is not None,
-                'invalid snapshot_id')
+        require(valid_snapshot_id(args.snapshot_id), 'invalid snapshot_id')
         print(json.dumps(build(args) if args.command == 'build' else query(args), ensure_ascii=False))
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:

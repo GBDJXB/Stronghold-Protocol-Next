@@ -20,7 +20,7 @@ python -X utf8 scripts/knowledge.py candidates --store knowledge-local --snapsho
 python -X utf8 scripts/knowledge.py candidates --store knowledge-local --snapshot-id <标识> --kind operator
 ```
 
-命令成功输出 JSON 并返回 0；来源、结构、版本或完整性错误输出 `status: error` 并返回 1。缺少 CLI 参数由 argparse 返回 2。查询不到返回 `not_in_sample`，仅表示未收录。必须显式指定 snapshot_id，不推断当前版本。
+命令成功输出 JSON 并返回 0；来源、结构、版本或完整性错误输出 `status: error` 并返回 1。缺少 CLI 参数由 argparse 返回 2。查询不到返回 `not_in_sample`，仅表示未收录。必须显式指定 snapshot_id，不推断当前版本。JSON 快照 ID 和 SQLite 快照 ID 使用相同的 Windows 文件名规则，禁止设备保留名及其带扩展名形式，也禁止末尾的点。
 
 ## 手动导入、赛季重建和历史查询
 

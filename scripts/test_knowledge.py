@@ -71,6 +71,23 @@ class KnowledgeCLI(unittest.TestCase):
         self.assertFalse(result['coverage']['members_complete'])
         self.assertEqual(self.query('Other')['status'], 'not_in_sample')
 
+    def test_covenant_effect_excludes_hidden_annotations(self):
+        self.source.write_text(HTML.replace(
+            'First <span>', 'First <span hidden><b>Hidden tip</b></span><span>'),
+            encoding='utf-8')
+        self.config['source']['sha256'] = hashlib.sha256(self.source.read_bytes()).hexdigest()
+        self.save_manifest()
+        self.build()
+        self.assertEqual(self.query()['data']['effect_source_text'], 'First +10%\nSecond <condition>.')
+
+    def test_snapshot_ids_must_be_valid_windows_directory_names(self):
+        for identity in ('CON', 'nul.any', 'release.'):
+            with self.subTest(identity=identity):
+                self.assertEqual(self.build(identity, success=False)['message'], 'invalid snapshot_id')
+                self.assertFalse(list((self.root / 'store').glob('*')))
+        self.build('release.1')
+        self.assertEqual(self.query(snapshot='release.1')['snapshot_id'], 'release.1')
+
     def test_activation_count_requires_the_complete_canonical_positive_integer(self):
         for index, count in enumerate(['2.5', '2e3', '+2', '-2', '0', '02', '2 people', '2x', '2/3', '２']):
             with self.subTest(count=count):

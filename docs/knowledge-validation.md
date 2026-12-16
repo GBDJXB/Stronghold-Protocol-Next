@@ -21,7 +21,7 @@
 | 公开契约独立于业务摘要 | 删表、改列、表替换成同列视图，同时更新数据库哈希 | `test_knowledge_invariant_matrix.py` 的契约矩阵：3 个场景 |
 | 自报清单不能缩小接口范围 | 删业务表/视图并移除摘要条目 | `test_knowledge_sqlite_contract.py` |
 | 默认选择跳过不合法候选 | 损坏新库公共契约、非法目录 ID | 契约矩阵与 `test_knowledge_sqlite_history.py` |
-| 快照身份在 Windows 可表示 | 尾点、设备保留名及扩展形式 | `test_knowledge_sqlite_history.py` |
+| 快照身份在 Windows 可表示 | 尾点、设备保留名及扩展形式 | `test_knowledge.py`、`test_knowledge_sqlite_history.py` |
 | 比较摘要覆盖每个形态的特质和每个干员的 Wiki 特质及形态 | 两端删除全部特质关系、单个形态的特质关系、全部 Wiki 特质或某干员的所有形态 | `test_knowledge_ski03.py` |
 
 构建拒绝类矩阵检查未创建新发布目录、保留原快照字节并仍能公开查询；损坏既有库的矩阵检查显式查询拒绝及默认选择回退。测试改动输入后同步其来源哈希，避免仅因哈希不符而“碰巧拒绝”。
