@@ -236,12 +236,14 @@ Frame funds_glyphs(const ReferenceView& view,FundsLayoutCounts& layout) {
     for(int y=amount_region.y;y<amount_region.y+amount.height;++y) {
         // Follow the upper diagonal, vertical tip and lower diagonal of the rim.
         const int rim=std::min({1846,y+939,2762-y});
-        for(int x=amount_region.x;x<amount_region.x+amount.width;++x) {
+        // Beyond the rim is the game map, which can be as bright as the digits.
+        const int end=std::min(amount_region.x+amount.width,rim+6);
+        for(int x=amount_region.x;x<end;++x) {
             const auto offset=(static_cast<size_t>(y-amount_region.y)*amount.width+x-amount_region.x)*3;
             const int r=amount.rgb[offset],g=amount.rgb[offset+1],b=amount.rgb[offset+2];
             if(r<180 || g<160 || b>140 || r-b<70) continue;
 
-            const bool in_rim_band=x<=rim+5 && (x>=rim-8 || y<top || y>=bottom);
+            const bool in_rim_band=x>=rim-8 || y<top || y>=bottom;
             if(in_rim_band) continue;
             if(x<=left || x>=right-1 || y<=top || y>=bottom-1 || x==rim-9) {
                 layout.outside_glyph=true;
