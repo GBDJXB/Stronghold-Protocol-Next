@@ -196,7 +196,9 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const bool combat_controls=escape.text=="ESC" && escape.confidence>=.95 &&
         view_control.text=="查看" && view_control.confidence>=.95;
     // Checked before the transitions: the bar fills the pill area with red.
-    if(observations.boss_bar_red_pixels>=150) {
+    // It also covers the round box, so a clean round label means the red is something else.
+    const bool round_visible=round.text=="回合" && round.confidence>=.95;
+    if(observations.boss_bar_red_pixels>=150 && !round_visible) {
         evidence.push_back("boss_bar_red_pixels="+std::to_string(observations.boss_bar_red_pixels));
         if(!observations.countdown_present()) return finish(Rejected{RejectReason::CombatTransitionAnimation});
         if(combat_controls && visible_combat_structure(observations.combat_structure,evidence))
@@ -208,15 +210,16 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         return finish(Rejected{RejectReason::CombatTransitionAnimation});
     // The shop buttons are absent while the shop is collapsed and faint while it opens.
     // The funds pill stays, and the round banner and the enemy preview cover the playfield.
-    if(round.text=="回合" && round.confidence>=.95 && rest.text=="休息一下" && rest.confidence>=.95) {
+    if(round_visible && rest.text=="休息一下" && rest.confidence>=.95) {
         const auto& funds=observations.funds_layout;
         const int regions=observations.combat_structure.visible_regions;
         evidence.push_back("rest_funds_icon_pixels="+std::to_string(funds.yellow_icon_pixels)+
-            ";outside_glyph="+(funds.outside_glyph ? "true" : "false")+";visible_playfield_regions="+std::to_string(regions));
+            ";outside_glyph="+(funds.outside_glyph ? "true" : "false")+
+            ";glyph_runs="+std::to_string(funds.glyph_runs)+";visible_playfield_regions="+std::to_string(regions));
         // A sand map matches the icon color but spills over the pill; a dragged operator dims the pill.
-        if(funds.yellow_icon_pixels>=550 && !funds.outside_glyph && regions==6) return finish(OrdinaryRest{});
+        if(funds.yellow_icon_pixels>=550 && !funds.outside_glyph && funds.glyph_runs>0 && regions==6) return finish(OrdinaryRest{});
     }
-    if(round.text=="回合" && round.confidence>=.95 && combat_controls &&
+    if(round_visible && combat_controls &&
        visible_combat_structure(observations.combat_structure,evidence))
         return finish(OrdinaryCombat{});
     return finish(Rejected{RejectReason::InsufficientSupportedText});

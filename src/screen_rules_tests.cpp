@@ -226,7 +226,7 @@ void run_screen_rules_tests() {
         auto bare=blank_observations();
         set(bare,TextAnchor::RoundLabel,"回合",.95);
         set(bare,TextAnchor::RestPhase,"休息一下",.95);
-        bare.funds_layout.yellow_icon_pixels=550;
+        bare.funds_layout={550,false,1};
         bare.combat_structure.visible_regions=6;
         classification<OrdinaryRest>(classify(bare),"Rest without readable shop buttons was not classified");
         auto covered=bare;
@@ -237,6 +237,10 @@ void run_screen_rules_tests() {
         no_pill.funds_layout.yellow_icon_pixels=549;
         expect_rejected(no_pill,RejectReason::InsufficientSupportedText,
             "insufficient_supported_text","Rest text with a dimmed funds pill passed as ordinary rest");
+        auto no_amount=bare;
+        no_amount.funds_layout.glyph_runs=0;
+        expect_rejected(no_amount,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A funds pill without an amount passed as ordinary rest");
         auto sand=bare;
         sand.funds_layout.outside_glyph=true;
         expect_rejected(sand,RejectReason::InsufficientSupportedText,
@@ -362,6 +366,12 @@ void run_screen_rules_tests() {
             "Boss combat stage changed");
         check(expect_recognized(boss_fields.remaining_time,FieldReason::CountdownDigits,
             "countdown_digits","Boss combat countdown was not recognized")==96,"Boss combat countdown changed");
+        auto red_map=boss;
+        set(red_map,TextAnchor::RoundLabel,"回合",.95);
+        red_map.phase_pill={};
+        classification<OrdinaryCombat>(classify(red_map),"A readable round label was ignored because of red pixels near it");
+        red_map.countdown_green_pixels=0;
+        classification<OrdinaryCombat>(classify(red_map),"Combat without the green countdown was rejected because of red pixels");
         auto boss_start=boss;
         boss_start.countdown_green_pixels=249;
         expect_rejected(boss_start,RejectReason::CombatTransitionAnimation,
