@@ -193,18 +193,12 @@ InputReport SendInputAdapter::release(const SwipeSubmission&) noexcept {
     return release_button();
 }
 
-void SendInputAdapter::left_down(const ClickSubmission& submission) {
-    const auto result = press_at(submission.window, submission.point);
-    if (result.outcome == InputOutcome::unknown)
-        (void)release_button();
-    if (result.outcome != InputOutcome::applied)
-        throw Error(std::string(result.code), "Could not apply the mouse press.");
+InputReport SendInputAdapter::press(const ClickSubmission& submission) noexcept {
+    return press_at(submission.window, submission.point);
 }
 
-void SendInputAdapter::left_up(const ClickSubmission&) {
-    const auto result = release_button();
-    if (result.outcome != InputOutcome::applied)
-        throw Error(std::string(result.code), "Could not apply the mouse release.");
+InputReport SendInputAdapter::release(const ClickSubmission&) noexcept {
+    return release_button();
 }
 
 ClickMonotonicTime SendInputAdapter::step_100ns() const noexcept {

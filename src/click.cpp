@@ -198,7 +198,7 @@ std::optional<Error> ClickWorkflow::validate_input_request_locked(
             "Another click is executing; the overlapping request was rejected immediately.");
     if (faulted_)
         return Error("click_faulted",
-            "A previous input pair failed to complete; input remains disabled.");
+            "A previous button press or release could not be confirmed. Input remains disabled.");
     if (emergency_stop_.load())
         return Error("emergency_stop", "Emergency stop blocks all click input.");
     if (request_id.empty())
@@ -298,6 +298,9 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
         if (transition->source_state != state.id)
             return rejected(event, phase_, "transition_state_mismatch",
                 "The transition definition does not belong to the confirmed state.");
+        if (transition->target_state.empty() || transition->target_state == state.id)
+            return rejected(event, phase_, "transition_target_invalid",
+                "The transition target must be a non-empty state different from the current state.");
         if (!valid_region(transition->allowed_region, state.window))
             return rejected(event, phase_, "transition_region_invalid",
                 "The transition region is empty or outside the current client area.");
@@ -334,59 +337,58 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
     }
 
     const ClickSubmission submission{std::get<Window>(std::move(inspection)), point, request.request_id};
-    try {
-        input_.left_down(submission);
-    } catch (const std::exception& error) {
+    event.admitted = true;
+    const auto press = input_.press(submission);
+    if (press.outcome == InputOutcome::not_applied) {
         std::lock_guard lock(mutex_);
         phase_ = ClickPhase::idle;
-        event.admitted = true;
         event.outcome = "click_press_failed";
-        return {request.request_id, true, false, "click_press_failed", error.what(), point,
-                phase_, std::move(event)};
-    } catch (...) {
-        std::lock_guard lock(mutex_);
-        phase_ = ClickPhase::idle;
-        event.admitted = true;
-        event.outcome = "click_press_failed";
-        return {request.request_id, true, false, "click_press_failed",
-                "The input sink failed before committing a left-button press.", point, phase_,
-                std::move(event)};
+        std::string message = "The left-button press was not applied.";
+        if (!press.code.empty())
+            message += " Press: " + std::string(press.code) + '.';
+        return {request.request_id, true, false, "click_press_failed", std::move(message),
+                point, phase_, std::move(event)};
     }
-
-    const bool stopped_during_input = emergency_stop_.load();
-    bool release_failed = false;
-    std::string release_detail;
-    try {
-        input_.left_up(submission);
-    } catch (const std::exception& error) {
-        release_failed = true;
-        release_detail = error.what();
-    } catch (...) {
-        release_failed = true;
-        release_detail = "The input sink threw a non-standard exception.";
-    }
-
+    const auto release = input_.release(submission);
+    const bool stopped_after_release = emergency_stop_.load();
     {
         std::lock_guard lock(mutex_);
-        if (release_failed) {
+        const bool release_failed = release.outcome != InputOutcome::applied;
+        const bool press_unknown = press.outcome == InputOutcome::unknown;
+        if (release_failed || press_unknown) {
+            event.outcome = release_failed ? "click_release_failed" : "click_press_unknown";
+            std::string message;
+            if (press_unknown) {
+                message += "The left-button press outcome is unknown.";
+                if (!press.code.empty())
+                    message += " Press: " + std::string(press.code) + '.';
+            }
+            if (release_failed) {
+                if (!message.empty())
+                    message += ' ';
+                message += "The left-button release was not confirmed.";
+                if (!release.code.empty())
+                    message += " Release: " + std::string(release.code) + '.';
+            }
+            message += " Further input is disabled.";
             faulted_ = true;
-            phase_ = ClickPhase::paused;
-            pause_reason_ = ClickPauseReason::input_fault;
-            paused_request_id_ = request.request_id;
-            if (release_detail.empty())
-                release_detail = "The input sink threw while releasing the left button.";
-            event.admitted = true;
-            event.outcome = "click_release_failed";
-            return {request.request_id, true, false, "click_release_failed",
-                "Left-button release failed; further input is disabled. " + release_detail, point,
-                phase_, std::move(event)};
+            pause_locked(ClickPauseReason::input_fault, event, submission.window);
+            return {request.request_id, true, false, event.outcome, std::move(message),
+                    point, phase_, std::move(event)};
         }
-        event.admitted = true;
         event.submitted = true;
-        event.submitted_at_100ns = clock_.now_100ns();
+        try {
+            event.submitted_at_100ns = clock_.now_100ns();
+        } catch (...) {
+            event.outcome = "click_bookkeeping_failed";
+            pause_locked(ClickPauseReason::input_interrupted, event, submission.window);
+            return {request.request_id, true, true, "click_bookkeeping_failed",
+                "The click was submitted, but recording its submission time failed.",
+                point, phase_, std::move(event)};
+        }
         const auto deadline_at = saturating_add(
             event.submitted_at_100ns, kClickConfirmationTimeout100ns);
-        event.outcome = (stopped_during_input || emergency_stop_.load())
+        event.outcome = stopped_after_release
             ? "emergency_stop_during_click"
             : "submitted";
         pause_event_.reset();
@@ -402,7 +404,7 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
             std::nullopt,
         };
         phase_ = ClickPhase::pending_confirmation;
-        if (stopped_during_input || emergency_stop_.load()) {
+        if (stopped_after_release) {
             return {request.request_id, true, true, "emergency_stop_during_click",
                 "Emergency stop became active during input; the left-button pair was released.",
                 point, phase_, event};
@@ -805,7 +807,7 @@ ClickResumeResult ClickWorkflow::resume(
             return {
                 false, phase_, paused_request_id_, {},
                 "click_faulted",
-                "A failed left-button release remains latched and cannot be cleared by recovery.",
+                "An unconfirmed button press or release remains latched and prevents recovery.",
             };
         }
         if (emergency_stop_.load()) {
@@ -867,7 +869,7 @@ ClickResumeResult ClickWorkflow::resume(
         return {
             false, phase_, paused_request_id_, {},
             "click_faulted",
-            "A button-release fault remains latched and cancels the pending authorization.",
+            "An unconfirmed button press or release cancels the pending authorization.",
         };
     }
     if (emergency_stop_.load()) {

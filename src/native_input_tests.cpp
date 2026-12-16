@@ -325,7 +325,7 @@ void test_press_and_click_down() {
 
         NativeFixture click;
         failure.arrange(click);
-        expect_error(failure.code, [&] { click.adapter.left_down(click.click); });
+        expect_report(click.adapter.press(click.click), failure.outcome, failure.code);
         check_refusal_trace(click, failure);
     }
 
@@ -336,17 +336,12 @@ void test_press_and_click_down() {
                swipe.os.inserted_buttons.empty(),
            "An unknown swipe press must leave release to the workflow.");
 
-    for (const bool cleanup_throws : {false, true}) {
-        NativeFixture click;
-        click.os.throw_after_down = true;
-        if (cleanup_throws) click.os.throw_on = Call::left_up;
-        expect_error("os_failure", [&] { click.adapter.left_down(click.click); });
-        expect(std::ranges::equal(click.os.events, std::vector{move_to, left_down, left_up}, {}, &MouseEvent::action),
-               "A throwing click press must attempt one release.");
-        const auto inserted = cleanup_throws ? std::vector{left_down} : std::vector{left_down, left_up};
-        expect(click.os.inserted_buttons == inserted && click.os.button_down == cleanup_throws,
-               "Click cleanup must release the inserted press when the OS accepts the release.");
-    }
+    NativeFixture click;
+    click.os.throw_after_down = true;
+    expect_report(click.adapter.press(click.click), InputOutcome::unknown, "os_failure");
+    expect(std::ranges::equal(click.os.events, std::vector{move_to, left_down}, {}, &MouseEvent::action) &&
+               click.os.inserted_buttons == std::vector{left_down} && click.os.button_down,
+           "The adapter must leave release of an unknown click press to the workflow.");
 }
 
 void test_press_rechecks() {
@@ -451,16 +446,13 @@ void test_release_and_click_up() {
         expect(swipe.os.events.empty(), "Swipe release left a stale cursor reference.");
 
         NativeFixture click;
-        click.adapter.left_down(click.click);
+        expect_report(click.adapter.press(click.click), InputOutcome::applied, "");
         click.os.clear_trace();
         arrange(click.os);
         click.stop = true;
-        if (outcome == InputOutcome::applied) {
-            click.adapter.left_up(click.click);
-        } else {
-            expect_error(outcome == InputOutcome::not_applied ? "input_not_inserted" : "os_failure",
-                         [&] { click.adapter.left_up(click.click); });
-        }
+        const auto click_release = click.adapter.release(click.click);
+        expect(click_release.outcome == report.outcome && click_release.code == report.code,
+               "Click and swipe releases must report the same OS outcome and code.");
         expect(click.os.calls == std::vector{Call::left_up}, "Click release must only attempt one left-up event.");
     }
 }
@@ -549,6 +541,15 @@ struct WorkflowFixture : NativeFixture {
     }
 };
 
+void test_unknown_click_press_disables_input() {
+    WorkflowFixture fixture;
+    fixture.os.throw_after_down = true;
+    (void)fixture.workflow.click(
+        {"tap", fixture.window, fixture.source.id, fixture.source.version, "click", ClientPoint{40, 50}});
+    expect(!fixture.workflow.status().input_enabled,
+           "An OS exception after inserting a press must disable input.");
+}
+
 void test_workflow_integration() {
     {
         WorkflowFixture fixture;
@@ -607,6 +608,7 @@ void test_native_input() {
     test_release_and_click_up();
     test_wait_until();
     test_inspect_target();
+    test_unknown_click_press_disables_input();
     test_workflow_integration();
 }
 

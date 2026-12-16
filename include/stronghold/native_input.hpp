@@ -80,8 +80,8 @@ public:
     SendInputAdapter(MouseOs& os, const ClickClock& clock, const std::atomic_bool& emergency_stop);
 
     Window inspect_target(const Window& expected) override;
-    void left_down(const ClickSubmission& submission) override;
-    void left_up(const ClickSubmission& submission) override;
+    InputReport press(const ClickSubmission& submission) noexcept override;
+    InputReport release(const ClickSubmission& submission) noexcept override;
 
     ClickMonotonicTime step_100ns() const noexcept override;
     InputReport press(const SwipeSubmission& submission) noexcept override;
