@@ -146,9 +146,12 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     if(!activation.text.empty()) {
         append_text_evidence(evidence,"covenant_activation",activation);
         static const std::regex fraction(R"([0-9]+ */ *[0-9]+)");
-        if(activation.confidence>=.75 &&
-           (activation.text.find("尚未激活")!=std::string::npos ||
-            activation.text.find("阶段")!=std::string::npos || std::regex_search(activation.text,fraction)))
+        // The tier mark after 阶段 lowers the confidence of the whole line. These two
+        // words name the panel by themselves; a bare fraction needs a surer read.
+        const bool panel_word=activation.text.find("尚未激活")!=std::string::npos ||
+            activation.text.find("阶段")!=std::string::npos;
+        if((panel_word && activation.confidence>=.6) ||
+           (activation.confidence>=.75 && std::regex_search(activation.text,fraction)))
             return finish(Special{SpecialView::CovenantOverlay});
     }
     constexpr const char* heading_names[]{"role_skill_heading","role_skill_heading_alternate"};

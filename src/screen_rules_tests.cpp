@@ -170,6 +170,12 @@ void run_screen_rules_tests() {
         expect_special(covenant,SpecialView::CovenantOverlay,"covenant_overlay","covenant_panel_activation");
         covenant.covenant_activation={"阶段I",.96};
         expect_special(covenant,SpecialView::CovenantOverlay,"covenant_overlay","covenant_panel_activation");
+        covenant.covenant_activation={"阶段ⅡI中",.6};
+        expect_special(covenant,SpecialView::CovenantOverlay,"covenant_overlay","covenant_panel_activation");
+        covenant.covenant_activation={"阶段ⅡI中",.599};
+        classification<OrdinaryRest>(classify(covenant),"An unsure panel word was taken for a covenant popup");
+        covenant.covenant_activation={"2/2",.749};
+        classification<OrdinaryRest>(classify(covenant),"An unsure fraction was taken for a covenant popup");
 
         auto role_skill=rest;
         role_skill.role_skill_headings={TextObservation{"技能",.99},TextObservation{"【技能】说明",.96}};
