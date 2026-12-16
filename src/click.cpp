@@ -298,6 +298,9 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
         if (transition->source_state != state.id)
             return rejected(event, phase_, "transition_state_mismatch",
                 "The transition definition does not belong to the confirmed state.");
+        if (transition->target_state.empty() || transition->target_state == state.id)
+            return rejected(event, phase_, "transition_target_invalid",
+                "The transition target must be a non-empty state different from the current state.");
         if (!valid_region(transition->allowed_region, state.window))
             return rejected(event, phase_, "transition_region_invalid",
                 "The transition region is empty or outside the current client area.");

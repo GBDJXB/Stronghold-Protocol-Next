@@ -284,6 +284,32 @@ ClickRequest synthetic_request_for(const Window& window, ClickRequestId request_
     };
 }
 
+void test_click_rejects_unconfirmable_targets() {
+    auto fixture = make_click_fixture();
+    fixture.source.transitions.push_back(
+        {"empty-target", fixture.source.id, {}, {20, 10, 61, 31}});
+    fixture.source.transitions.push_back(
+        {"self-target", fixture.source.id, fixture.source.id, {20, 10, 61, 31}});
+    FakeClickClock clock(100);
+    RecordingClickInput input;
+    std::atomic_bool stop{false};
+    ClickWorkflow workflow(input, stop, clock);
+    expect(observe_current_state(workflow, fixture.source, 100, "seed").accepted,
+           "The target validation fixture was not accepted.");
+
+    for (const auto* id : {"empty-target", "self-target"}) {
+        const auto result = workflow.click(synthetic_request_for(fixture.window, id, 7, {}, id));
+        expect(result.code == "transition_target_invalid" &&
+                   !result.admitted && !result.submitted &&
+                   result.phase == ClickPhase::idle && workflow.phase() == ClickPhase::idle &&
+                   input.inspections == 0 && input.calls.empty(),
+               "An unconfirmable target advanced the click workflow.");
+    }
+    expect(workflow.click(synthetic_request_for(fixture.window, "valid-target")).submitted &&
+               input.inspections == 1 && input.calls.size() == 2,
+           "Invalid targets blocked a subsequent valid click.");
+}
+
 void test_early_rejection_event_facts() {
     const auto window = fixture_window();
     const auto source = synthetic_source_state(window);
@@ -2099,6 +2125,7 @@ void test_overlapping_clicks_and_input_faults() {
 } // namespace
 
 void test_click_workflow() {
+    test_click_rejects_unconfirmable_targets();
     test_early_rejection_event_facts();
     test_current_state_value_version_uses_capture_time();
     test_client_bounds_and_invalid_transition_region();
