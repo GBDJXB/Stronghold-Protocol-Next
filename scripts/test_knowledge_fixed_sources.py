@@ -58,7 +58,7 @@ class FixedSourceKnowledgeCLI(unittest.TestCase):
         if not mutant or args[0] != 'sqlite-build':
             return test_knowledge_sqlite.SQLiteKnowledgeCLI.cli(self, *args, success=success)
         self.assertIn(mutant, ('hidden', 'parameters'))
-        injection = ("from knowledge import text_with_breaks; c.visible_effect_text=text_with_breaks"
+        injection = ("import copy; knowledge.visible_copy=copy.deepcopy"
                      if mutant == 'hidden' else "c.explicit_parameters=lambda text: []")
         code = ("import sys; import knowledge; import knowledge_sqlite_content as c; "
                 + injection + "; sys.exit(knowledge.main())")

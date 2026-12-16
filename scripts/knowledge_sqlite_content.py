@@ -4,7 +4,7 @@ import math
 import re
 from collections import Counter
 
-from knowledge import extract, require, source_roster_tables
+from knowledge import extract, require, source_roster_tables, text_with_breaks
 
 
 CONTENT_VERSION = '8'
@@ -25,22 +25,6 @@ def wiki_pages(sources):
             pages[role] = source
     require('cards' in pages, 'one Wiki covenant source required')
     return pages['cards'], pages.get('roster')
-
-
-def visible_effect_text(cell):
-    """Exclude explicitly hidden annotations without changing archived source bytes."""
-    from copy import deepcopy
-    from knowledge import text_with_breaks
-    cell = deepcopy(cell)
-    for node in list(cell.find_all(True)):
-        if node.attrs is None:  # Its hidden ancestor has already been decomposed.
-            continue
-        style = node.get('style', '')
-        if (node.name in {'script', 'style', 'noscript'} or node.has_attr('hidden')
-                or re.search(r'(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b',
-                             style, re.IGNORECASE)):
-            node.decompose()
-    return text_with_breaks(cell)
 
 
 def explicit_parameters(text):
@@ -493,17 +477,10 @@ def wiki_covenant_names(soup):
 def covenant_records(raw, selected, bonds):
     """Retain the legacy strict parser except the source-declared rule-only card."""
     from bs4 import BeautifulSoup
-    from knowledge import text_with_breaks
     special = {b['name'] for b in bonds.values() if is_rule_only_covenant(b)}
     records = extract(raw, {'covenants': [name for name in selected if name not in special]}) if set(selected)-special else {}
     soup = BeautifulSoup(raw.decode('utf-8'), 'html.parser')
     positions = {id(table): index for index, table in enumerate(soup.find_all('table'), 1)}
-    tables = soup.find_all('table')
-    for record in records.values():
-        table = tables[record['locator']['table_index_1based'] - 1]
-        cell = table.find('tbody', recursive=False).find_all('tr', recursive=False)[1].find_all('td', recursive=False)[0]
-        record['effect_source_text'] = visible_effect_text(cell)
-    import re
     for name in set(selected) & special:
         headings = [b for b in soup.find_all('b') if b.get_text(strip=True) == name]
         require(len(headings) == 1, f'{name}: expected one covenant heading')
@@ -514,7 +491,7 @@ def covenant_records(raw, selected, bonds):
         require(count is not None, f'{name}: invalid activation count')
         cells = rows[1].find_all('td', recursive=False)
         require(len(cells) == 1, f'{name}: missing rule-only effect cell')
-        effect = visible_effect_text(cells[0])
+        effect = text_with_breaks(cells[0])
         require(bool(effect), f'{name}: empty effect')
         records[name] = dict(name=name, activation_count=int(count[1]), effect_source_text=effect,
                              locator={'table_index_1based': positions[id(table)]})
@@ -525,7 +502,6 @@ def create_complete_content(connection, bundle, materials, by_kind, season, acti
     """Public resources, contextual effects and independently bounded source coverage."""
     import re
     from bs4 import BeautifulSoup
-    from knowledge import text_with_breaks
     connection.executescript('''
         CREATE TABLE covenant_applicability (
             covenant_id TEXT PRIMARY KEY REFERENCES covenants,

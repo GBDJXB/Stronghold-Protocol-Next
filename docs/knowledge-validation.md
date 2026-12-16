@@ -14,7 +14,7 @@
 
 | 不变量 | 破坏方式 | 自动检查 |
 | --- | --- | --- |
-| 真实效果对应可见文本、明确数值及条件 | 隐藏释义进入文本、漏掉资金/技力参数 | `test_knowledge_fixed_sources.py` |
+| 盟约效果、所属盟约和特质只包含可见文本。效果保留明确数值及条件 | 隐藏释义进入文本、漏掉资金/技力参数 | `test_knowledge_fixed_sources.py`、`test_knowledge.py`、`test_knowledge_sqlite_operators.py`、`test_knowledge_ski02_audit_gate.py` |
 | 成员边双向一致且目标存在 | 单向删除、双向各自重复、删除目标、清空形态集合 | `test_knowledge_invariant_matrix.py` 的来源成员矩阵：6 个场景 |
 | 明确参数绑定正确对象、事件、条件 | 同值集合互换普通/精锐、触发事件、同一行或跨行条件 | `test_knowledge_sqlite_complete.py` 的参数上下文回归 |
 | 空选择不能绕过完整来源校验 | 空 operator_ids、空形态加悬空边 | 同文件的 empty_operator_selection 回归 |

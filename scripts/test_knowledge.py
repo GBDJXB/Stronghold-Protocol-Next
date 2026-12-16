@@ -332,6 +332,28 @@ class OperatorKnowledgeCLI(unittest.TestCase):
         self.assertFalse(self.query()['data']['members_complete'])
         self.assertEqual(self.operator('Unknown')['status'], 'not_in_sample')
 
+    def test_operator_memberships_exclude_hidden_annotations(self):
+        roster = ROSTER.replace('Example<br>Outside',
+                                'Example<span style="display:none"><br>Hidden covenant</span><br>Outside')
+        self.source.write_text(HTML + roster, encoding='utf-8')
+        self.refresh_source()
+        self.build()
+        self.assertEqual([m['name'] for m in self.operator()['data']['memberships']],
+                         ['Example', 'Outside'])
+
+    def test_operator_trait_excludes_hidden_annotations(self):
+        roster = ROSTER.replace('>Equipment</div>',
+                                '>Equipment<span style="visibility:hidden">Hidden type</span></div>')
+        roster = roster.replace('Receive one tool', 'Receive one tool<span hidden>Hidden note</span>')
+        self.source.write_text(HTML + roster, encoding='utf-8')
+        self.refresh_source()
+        self.build()
+        trait = self.operator()['data']['trait']
+        self.assertEqual(trait['type_source_text'], 'Equipment')
+        self.assertEqual(trait['segments'],
+                         [{'index_1based': 1, 'source_text': 'Receive one tool'},
+                          {'index_1based': 2, 'source_text': 'Receive two tools'}])
+
     def test_candidates_are_source_linked_names_including_uncollected_effects(self):
         self.build()
         def candidates(kind):
