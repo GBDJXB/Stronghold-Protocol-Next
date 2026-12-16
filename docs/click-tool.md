@@ -27,6 +27,7 @@
 | 阶段 | 处理 |
 | --- | --- |
 | 输入成功提交 | 进入待确认，开始 5 秒计时。只有输入提交后采集的帧可以确认这次转移，识别完成时间不能替代采集时间。 |
+| 松键成功后读取提交时间失败 | 返回 `click_bookkeeping_failed`，仍标记为已提交，提交时间为 0。流程以 `input_interrupted` 暂停，关闭原请求 ID。 |
 | 仍为原状态或只有底部加载提示 | 保持等待，计时继续。 |
 | 观测到预期状态 | 结束等待，代打程序基于新状态继续决策。 |
 | 观测到其他状态 | 结束等待，由状态机处理结果。网络异常画面是状态机可表示的状态，点击工具使用同一套结果处理。意外状态暂停并报告。 |
@@ -54,7 +55,7 @@
 
 请求、状态、转移和 operator 授权 ID 分别使用 `ClickRequestId`、`ClickStateId`、`ClickTransitionId` 和 `ClickAuthorizationId`。这些轻量字符串域类型可在编译期阻止把一个 ID 类型直接赋值或隐式转换为另一个类型，避免 request、state、transition 和 authorization 标识串用；调用方仍可在边界处用原始字符串创建对应类型。`ClickResumeAuthority::authorize_operator_resume()` 接收请求域类型和授权域类型。
 
-成功完成一次 down/up 后，工作流在同一互斥区内从执行态切换到待确认态，并记录提交时间及截止时间。待确认期间，新的点击和当前状态替换都会被拒绝。
+成功完成一次 down/up 并记录提交时间后，工作流在同一互斥区内从执行态切换到待确认态，并记录截止时间。待确认期间，新的点击和当前状态替换都会被拒绝。
 
 观测携带请求 ID、完整可信状态快照、该帧的采集时间和普通底部加载标志。采集时间与提交时间使用同一个单调时钟域，必须不晚于 workflow 当前的单调时间，并严格晚于相应路径的上一有效采集时间；待确认路径还要求它严格晚于提交时间。观测顺序只由采集时间决定。状态版本是数值版本，只在识别值变化时改变，相邻观测可以使用同一版本；它用于拒绝基于旧值生成的点击请求，不用于判断观测是否新鲜。识别完成时间不能替代采集时间。待确认观测即使窗口身份与点击目标匹配，也必须通过游戏身份和当前可用性复验，之后才能更新最近采集时间或状态快照。同一待确认操作并发收到的多个观测只有第一个有效结算，后续观测看到 pending 已关闭。
 
@@ -80,7 +81,9 @@ network outcome 不依据观测对象上的任意布尔标记放行，也不内�
 
 超时后状态进入 `paused`，`pause_reason` 为 `observation_timeout`，待确认记录被关闭。自动决策、输入和观察停止。后续 `observe()` 不能重新打开待确认操作；某个分支首次发现截止时间已到时报告一次 `observation_timeout`，非法未来时间报告 `observation_time_in_future`，其余观测报告 `workflow_paused`。`click()` 不能发送输入。
 
-`observation_timeout` 和 `unexpected_state` 共用同一个暂停事件及恢复入口。恢复必须调用 `resume(operator_authorization_id)`，并由构造时注入的 `ClickResumeAuthority` 按暂停事件的原请求 ID 和 operator 授权 ID 明确批准。观测、点击请求、策略转移和暂停本身都不会调用该授权边界。外部授权调用在 workflow mutex 之外执行，慢回调不会阻塞 `status()`、`poll()` 或急停状态查询。同时只允许一个授权检查，重复恢复返回 `operator_resume_busy`。
+`observation_timeout`、`unexpected_state` 和 `input_interrupted` 共用同一个暂停事件及恢复入口。恢复必须调用 `resume(operator_authorization_id)`，并由构造时注入的 `ClickResumeAuthority` 按暂停事件的原请求 ID 和 operator 授权 ID 明确批准。观测、点击请求、策略转移和暂停本身都不会调用该授权边界。外部授权调用在 workflow mutex 之外执行，慢回调不会阻塞 `status()`、`poll()` 或急停状态查询。同时只允许一个授权检查，重复恢复返回 `operator_resume_busy`。
+
+松键后读取提交时间失败时，恢复使用输入前复验的窗口身份和授权后的新帧。恢复只更新当前状态，已提交的点击不会重发。未注入授权器时，`resume()` 返回 `operator_authorization_unavailable`，需要重建 workflow。若授权后读时钟抛出异常，`resume()` 将异常传给调用方，流程保持暂停，可以重新授权。若使用一次性凭据，需要重新取得。若恢复帧观测时读时钟抛出异常，`observe()` 将异常传给调用方，流程保留原恢复 ID，可以继续提交新帧。
 
 授权前后共用同一“暂停仍可恢复”判定，检查当前阶段、暂停原因、暂停事件及其请求 ID。授权返回后，workflow 重新取得互斥区，并再次执行该判定，同时核对急停未触发且按钮释放故障未锁存。任一条件变化都拒绝恢复。批准后进入 `recovering`，返回新的 `recovery_request_id`；只有采集时间晚于授权和上一有效帧、来自原始点击目标、经 `same_source` 核对、仍被 `is_game_window` 识别为游戏窗口、通过 `require_usable` 的完整可信帧才能完成恢复，状态版本不必增加。标题变为非游戏名称等仅改变标题但不改变 source 几何的帧同样不能解锁。恢复帧 ID 不匹配、采集时间不新、窗口来源错误、窗口不可用或身份不再是游戏窗口的观测都会保持 `recovering`，不会解锁决策或输入。恢复期间触发急停同样拒绝解锁。恢复期间新的点击被拒绝，业务模块应继续观察并停止自动决策。
 

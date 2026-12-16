@@ -356,7 +356,6 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
                 std::move(event)};
     }
 
-    const bool stopped_during_input = emergency_stop_.load();
     bool release_failed = false;
     std::string release_detail;
     try {
@@ -369,6 +368,7 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
         release_detail = "The input sink threw a non-standard exception.";
     }
 
+    const bool stopped_after_release = emergency_stop_.load();
     {
         std::lock_guard lock(mutex_);
         if (release_failed) {
@@ -386,10 +386,18 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
         }
         event.admitted = true;
         event.submitted = true;
-        event.submitted_at_100ns = clock_.now_100ns();
+        try {
+            event.submitted_at_100ns = clock_.now_100ns();
+        } catch (...) {
+            event.outcome = "click_bookkeeping_failed";
+            pause_locked(ClickPauseReason::input_interrupted, event, submission.window);
+            return {request.request_id, true, true, "click_bookkeeping_failed",
+                "The click was submitted, but recording its submission time failed.",
+                point, phase_, std::move(event)};
+        }
         const auto deadline_at = saturating_add(
             event.submitted_at_100ns, kClickConfirmationTimeout100ns);
-        event.outcome = (stopped_during_input || emergency_stop_.load())
+        event.outcome = stopped_after_release
             ? "emergency_stop_during_click"
             : "submitted";
         pause_event_.reset();
@@ -405,7 +413,7 @@ ClickResult ClickWorkflow::click(const ClickRequest& request) {
             std::nullopt,
         };
         phase_ = ClickPhase::pending_confirmation;
-        if (stopped_during_input || emergency_stop_.load()) {
+        if (stopped_after_release) {
             return {request.request_id, true, true, "emergency_stop_during_click",
                 "Emergency stop became active during input; the left-button pair was released.",
                 point, phase_, event};

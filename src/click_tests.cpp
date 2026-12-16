@@ -68,14 +68,25 @@ public:
     explicit FakeClickClock(ClickMonotonicTime now) : now_(now) {}
 
     ClickMonotonicTime now_100ns() const override {
+        if (reads_before_failure_) {
+            if (*reads_before_failure_ == 0) {
+                reads_before_failure_.reset();
+                throw 1;
+            }
+            --*reads_before_failure_;
+        }
         return now_;
     }
     void set(ClickMonotonicTime now) {
         now_ = now;
     }
+    void fail_after(unsigned successful_reads) {
+        reads_before_failure_ = successful_reads;
+    }
 
 private:
     ClickMonotonicTime now_;
+    mutable std::optional<unsigned> reads_before_failure_;
 };
 
 class ReleaseTimestampClickInput final : public ClickInput {
@@ -1088,6 +1099,98 @@ void test_click_submission_uses_reinspected_window_identity() {
                recovered.code == "recovered" &&
                workflow.status().input_enabled,
            "A matching verified target could not complete inspected-identity recovery.");
+}
+
+void test_click_bookkeeping_failure_and_recovery() {
+    auto fixture = make_click_fixture();
+    fixture.source.window.identity_verified = false;
+    fixture.source.window.process_created = 0;
+    fixture.source.window.executable.clear();
+    FakeClickClock clock(100);
+    RecordingClickInput input;
+    input.inspector = [&](const Window&) { return fixture.window; };
+    std::atomic_bool stop{false};
+    FakeResumeAuthority authority;
+    authority.expected_request_id = "clock-failure";
+    authority.expected_authorization_id = "first-authorization";
+    ClickWorkflow workflow(input, stop, clock, authority);
+    expect(observe_current_state(workflow, fixture.source, 100, "seed").accepted,
+           "The bookkeeping failure fixture was not accepted.");
+
+    const auto failed_request = synthetic_request_for(fixture.source.window, "clock-failure");
+    clock.fail_after(1);
+    const auto failed = workflow.click(failed_request);
+    const auto paused = workflow.status();
+    expect(failed.code == "click_bookkeeping_failed" && failed.admitted && failed.submitted &&
+               failed.event.admitted && failed.event.submitted &&
+               failed.event.outcome == failed.code && failed.event.submitted_at_100ns == 0 &&
+               failed.phase == ClickPhase::paused && paused.phase == ClickPhase::paused &&
+               paused.pause_reason == ClickPauseReason::input_interrupted &&
+               paused.paused_request_id == failed_request.request_id &&
+               !paused.input_enabled && !paused.confirmation_deadline_100ns,
+           "A post-release clock failure did not settle as a submitted, interrupted click.");
+    expect(workflow.click(synthetic_request_for(fixture.source.window, "while-paused")).code ==
+               "workflow_paused" && input.calls.size() == 2 && input.reused_submission_pair,
+           "A post-release clock failure left the execution claim busy or sent more input.");
+
+    stop = true;
+    expect(workflow.resume("first-authorization").code == "emergency_stop" && authority.calls == 0,
+           "Emergency stop did not block recovery authorization.");
+    stop = false;
+    clock.fail_after(0);
+    bool resume_threw = false;
+    try {
+        (void)workflow.resume("first-authorization");
+    } catch (int) {
+        resume_threw = true;
+    }
+    expect(resume_threw && workflow.phase() == ClickPhase::paused && authority.calls == 1,
+           "A resume clock failure did not preserve the recoverable pause.");
+
+    authority.expected_authorization_id = "second-authorization";
+    const auto recovery = workflow.resume("second-authorization");
+    expect(recovery.authorized && recovery.phase == ClickPhase::recovering &&
+               authority.calls == 2 && recovery.recovery_request_id != failed_request.request_id,
+           "The click could not be reauthorized after a resume clock failure.");
+    clock.set(101);
+    auto recovered_state = fixture.source;
+    recovered_state.window = fixture.window;
+    auto replaced_state = recovered_state;
+    ++replaced_state.window.process_created;
+    const auto replaced = workflow.observe(
+        {recovery.recovery_request_id, replaced_state, 101, false});
+    expect(!replaced.accepted && replaced.code == "recovery_window_mismatch" &&
+               workflow.phase() == ClickPhase::recovering,
+           "A replacement process passed recovery using a weak window identity.");
+
+    const ClickObservation fresh{recovery.recovery_request_id, recovered_state, 101, false};
+    clock.fail_after(0);
+    bool observe_threw = false;
+    try {
+        (void)workflow.observe(fresh);
+    } catch (int) {
+        observe_threw = true;
+    }
+    expect(observe_threw && workflow.phase() == ClickPhase::recovering &&
+               workflow.status().observation_request_id == recovery.recovery_request_id,
+           "A recovery observation clock failure discarded the recovery claim.");
+    expect(workflow.observe(fresh).code == "recovered" && workflow.status().input_enabled &&
+               input.calls.size() == 2,
+           "A fresh frame from the original process did not recover without resending input.");
+    expect(workflow.click(failed_request).code == "request_id_invalid" &&
+               workflow.click(synthetic_request_for(fixture.window, "after-recovery")).code ==
+                   "ok" && input.calls.size() == 4,
+           "Recovery did not close the original request and permit a new click.");
+
+    ClickWorkflow no_authority(input, stop, clock);
+    expect(observe_current_state(no_authority, recovered_state, 101, "seed").accepted,
+           "The bookkeeping fixture without an authority was not accepted.");
+    clock.fail_after(1);
+    expect(no_authority.click(synthetic_request_for(fixture.window, "no-authority")).code ==
+               "click_bookkeeping_failed" &&
+               no_authority.resume("operator").code == "operator_authorization_unavailable" &&
+               no_authority.phase() == ClickPhase::paused,
+           "The interrupted click could be recovered without an operator authority.");
 }
 
 void test_pending_rejects_empty_state_id_until_complete_frame() {
@@ -2135,6 +2238,7 @@ void test_click_workflow() {
     test_recovery_accepts_unchanged_value_version();
     test_recovery_request_ids_cannot_reuse_closed_observations();
     test_click_submission_uses_reinspected_window_identity();
+    test_click_bookkeeping_failure_and_recovery();
     test_pending_rejects_empty_state_id_until_complete_frame();
     test_recovery_rejects_empty_state_id_until_complete_frame();
     test_confirmation_and_network_outcomes();
