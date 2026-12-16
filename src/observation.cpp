@@ -357,7 +357,7 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"information_leader",{Anchor::Right,Dock::Top,1522,485,232,42}},
     {"information_training_first",{Anchor::Right,Dock::Top,1488,671,283,39}},
     {"information_training_second",{Anchor::Right,Dock::Top,1488,747,283,39}},
-    {"result_overlay",{Anchor::Center,Dock::Middle,1025,548,244,65}},
+    {"result_overlay",{Anchor::Center,Dock::Middle,905,545,364,68}},
     {"result_subtitle",{Anchor::Center,Dock::Middle,1034,616,164,43}},
     {"selected_attack_range",{Anchor::Left,Dock::Middle,190,503,96,31}},
     {"tooltip_protection",{Anchor::Center,Dock::Top,1478,200,119,36}},

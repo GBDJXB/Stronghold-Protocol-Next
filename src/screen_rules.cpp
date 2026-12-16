@@ -190,8 +190,10 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& pill=observations.phase_pill;
     evidence.push_back("phase_pill_white="+std::to_string(pill.white)+";colored="+std::to_string(pill.colored));
     const bool animated_pill=pill.colored>=300 && pill.white<80 && rest.text!="休息一下";
-    if(flare.bloom>=50 || flare.max_bright_row>=40 || chevrons || animated_pill ||
-       (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos))
+    // Setup steps, reward choices and loading art can match the pixel checks but have no round label.
+    const bool round_hud=round.text.starts_with("回");
+    if(round_hud && (flare.bloom>=50 || flare.max_bright_row>=40 || chevrons || animated_pill ||
+       (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos)))
         return finish(Rejected{RejectReason::CombatTransitionAnimation});
     // The shop buttons are absent while the shop is collapsed and faint while it opens.
     // The funds pill stays, and the round banner and the enemy preview cover the playfield.

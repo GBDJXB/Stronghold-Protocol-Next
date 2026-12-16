@@ -99,17 +99,24 @@ void run_screen_rules_tests() {
         }
 
         auto bloom=blank_observations();
+        set(bloom,TextAnchor::RoundLabel,"回合",.95);
         bloom.transition_flare.bloom=50;
         expect_rejected(bloom,RejectReason::CombatTransitionAnimation,
             "unsupported_combat_transition_animation","Transition bloom was not rejected");
         auto bright_row=blank_observations();
+        set(bright_row,TextAnchor::RoundLabel,"回合",.95);
         bright_row.transition_flare.max_bright_row=40;
         expect_rejected(bright_row,RejectReason::CombatTransitionAnimation,
             "unsupported_combat_transition_animation","Transition bright row was not rejected");
         auto phase_text=blank_observations();
+        set(phase_text,TextAnchor::RoundLabel,"回合",.95);
         set(phase_text,TextAnchor::CombatPhaseAnimation,"开始作战",.9);
         expect_rejected(phase_text,RejectReason::CombatTransitionAnimation,
             "unsupported_combat_transition_animation","Transition phase text was not rejected");
+        auto no_round_hud=bloom;
+        set(no_round_hud,TextAnchor::RoundLabel,"R",.59);
+        expect_rejected(no_round_hud,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A screen without the round label was called a combat transition");
         expect_rejected(blank_observations(),RejectReason::InsufficientSupportedText,
             "insufficient_supported_text","Blank observations were not rejected");
         std::cout << "recognition: screen rules rejected classifications passed\n";

@@ -33,6 +33,7 @@ void test_development_fields() {
     constexpr const char* transition="unsupported_combat_transition_animation";
     const std::vector<ScreenSample> win_screens{
         {148,"unknown",transition,{}},{210,"unknown",transition,{}},{492,"unknown",transition,{}},
+        {16,"unknown","insufficient_supported_text",{}},{87,"unknown","unsupported_result_overlay",{}},
         {123,"unknown",transition,{}},{276,"unknown","insufficient_supported_text",{}},
         {305,"special_in_game","covenant_panel_activation",{}},
         {118,"ordinary_in_game",rest,3},{228,"ordinary_in_game",rest,11},
