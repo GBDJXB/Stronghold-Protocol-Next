@@ -1,6 +1,6 @@
 # 跨帧状态合成
 
-状态：离线部分已实现（2026-12-07，#8），包括归约器 `step` 和 `replay-states` CLI。尚未接入实时采集。对局边界目前只有回合回退后备生效，结算页规则等待新增 `match_settlement` 分类。版本号、资金确认帧数、待核验值、WGC 会话划分和对局边界已由用户确认（见「已决定」）。
+状态：离线部分已实现（2026-12-07，#8），包括归约器 `step` 和 `replay-states` CLI。尚未接入实时采集。对局边界由结算页确定，回合回退作为后备。版本号、资金确认帧数、待核验值、WGC 会话划分和对局边界已由用户确认（见「已决定」）。
 
 ## 结论
 
@@ -51,6 +51,7 @@ struct FrameObservation {
     std::optional<int> round, funds, remaining_seconds;  // 只有 recognized 才有值
     std::optional<Stage> stage;
     std::optional<CovenantBarView> covenant_bar;         // 单帧判定出对齐方式时才有值
+    std::optional<MatchResult> settlement;               // 只有结算页才有值
 };
 std::optional<FrameObservation> admit(const StateRecord&);  // 来源时间为 null 时返回空（无法排序）
 
@@ -73,6 +74,7 @@ struct SynthesisState {
     std::string latest_record;
     Screen screen;                     // 最新一帧的画面，不沿用
     int match = 0;                     // 本会话内第几局
+    TrackedField<MatchResult> result;  // 本局结果，从结算页保留到下一局开始
     TrackedField<int> round, funds;
     TrackedField<Stage> stage;
     Countdown combat_end;
@@ -91,6 +93,7 @@ std::optional<int> remaining_seconds(const SynthesisState&, SourceTime now);  //
 | --- | --- | --- | --- |
 | 画面 | 不确认，直接取最新一帧 | 每帧覆盖 | 点击和决策只能基于屏幕上现在的画面 |
 | 回合 | 同一新值连续 2 次读出即确认；中间没有回合读数的帧不打断计数，读到其他值则重新计数。只接受递增 | 对局边界时清空 | 实测无 1 帧回合段；代价约 1 个采样间隔 |
+| 对局结果 | 1 帧结算页即发布 `completed` 或 `interrupted`，同时清空回合、资金、阶段和剩余时间 | 下一帧普通局内画面：清空结果，`match` 加一 | 结算页要求两处文字同时读准；之后的画面不属于这一局 |
 | 回合回退 | 连续 2 次读到 1 且之前回合大于 1，视为新对局；其他回退记为可疑并忽略 | — | 结算页漏采时的后备边界，参考 StrongholdAssistant 的「回合 1 且之前 >1」 |
 | 资金 | 所属回合已确认时，1 次读出即发布。当前帧未读到回合，且尚无已确认回合或有候选回合时，资金不发布 | 已确认回合变化时，旧回合资金作废。候选回合被放弃时，丢弃为它暂存的读数 | 读取器已有严格接受规则，实测无误读；1 帧值是真实变化 |
 | 阶段 | 1 次读出即确认，以最新读数为准 | 不按回合作废；新对局时清空 | 阶段直接可见，不等回合确认 |
@@ -124,16 +127,16 @@ std::optional<int> remaining_seconds(const SynthesisState&, SourceTime now);  //
 
 一局结束后游戏显示结算页。完整对局素材中，最后一帧战斗之后依次是结果层、过渡动画、加载、结算页（持续数秒），然后回到协议入口（局外）。结算页显示：
 
-- 结果（「模拟完成」）和规程等级。
+- 结果（「模拟完成」或「模拟中断」）和规程等级。
 - 通过回合数。
 - 最终阵容：每名干员的阶数、等级标记和装备栏。
 - 盟约图标及数字：数字是该盟约当前叠加的层数，层数决定增益强弱，具体效果见静态知识库中的盟约描述。
 - 本局用时、日期、奖励数量和卫戍认证进度。
 - 玩家名称和头像。这属于个人信息，复盘记录不保存。
 
-当前识别器把结算页判为 `unknown/insufficient_supported_text`。合成层的对局边界规则：
+合成层的对局边界规则：
 
-1. 识别出结算页：结束当前对局，记录结算信息。需要在画面分类中新增局外画面 `match_settlement`（第 3 层），并补齐失败结算的样本；目前只有「模拟完成」一例。
+1. 识别出结算页：发布对局结果并结束当前对局。结算页上的其他数值尚不读取。
 2. 结算页漏采时的后备：连续 2 次读到回合 1 且之前回合大于 1，视为新对局。
 3. 进入局外画面本身不结束对局，因为局内也可能短暂出现局外类画面（例如加载反馈）。
 
@@ -160,7 +163,3 @@ std::optional<int> remaining_seconds(const SynthesisState&, SourceTime now);  //
 3. 未确认的新值（`candidate`）对外暴露给策略，策略默认只用已确认值。
 4. WGC 存档按采集目录划分会话，同一目录内按 QPC 排序。
 5. 一局结束有结算页，作为对局边界（见「对局边界」）。
-
-## 待决事项
-
-1. 失败结算页的样本：目前只有「模拟完成」一例，`match_settlement` 的分类规则需要失败样本才能确认。

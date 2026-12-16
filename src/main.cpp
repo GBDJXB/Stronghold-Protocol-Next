@@ -81,6 +81,7 @@ ArchiveOptions parse_archive_options(int argc,wchar_t** argv,bool analyze) {
 std::string json_value(int value) { return std::to_string(value); }
 std::string json_value(Stage value) { return quote_json(name(value)); }
 std::string json_value(SpecialView value) { return quote_json(name(value)); }
+std::string json_value(MatchResult value) { return quote_json(name(value)); }
 std::string json_value(CovenantBarAlignment value) { return quote_json(name(value)); }
 // Preserve exact tick values when a JSON consumer uses double-precision numbers.
 std::string json_value(SourceTime value) { return quote_json(std::to_string(value.qpc_100ns)); }
@@ -109,7 +110,9 @@ void write_replay_frame(const FrameObservation& frame, const SynthesisState& sta
               << ",\"version\":" << state.version << ",\"match\":" << state.match
               << ",\"screen\":{\"category\":" << quote_json(name(state.screen.category))
               << ",\"special_view\":" << json_optional(state.screen.special_view)
-              << ",\"reason\":" << quote_json(state.screen.reason) << "},\"round\":";
+              << ",\"reason\":" << quote_json(state.screen.reason) << "},\"result\":{\"value\":" << json_optional(state.result.value);
+    write_support(state.result.value.has_value(), state.result.observed_at, state.result.supported_by);
+    std::cout << "},\"round\":";
     write_tracked(state.round);
     std::cout << ",\"funds\":";
     write_tracked(state.funds);

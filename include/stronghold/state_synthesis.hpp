@@ -26,6 +26,9 @@ struct Screen {
     bool operator==(const Screen&) const = default;
 };
 
+enum class MatchResult { Completed, Interrupted };
+const char* name(MatchResult result);
+
 struct FrameObservation {
     std::string record_id;
     std::string session;
@@ -34,6 +37,8 @@ struct FrameObservation {
     std::optional<int> round, funds, remaining_seconds;
     std::optional<Stage> stage;
     std::optional<CovenantBarView> covenant_bar;
+    // Set only on the settlement page that ends a match.
+    std::optional<MatchResult> settlement;
 };
 
 struct SynthesisPolicy {
@@ -66,6 +71,8 @@ struct SynthesisState {
     std::string latest_record;
     Screen screen;
     int match = 0;
+    // The result of match `match`, kept from its settlement page until the next match starts.
+    TrackedField<MatchResult> result;
     TrackedField<int> round, funds;
     TrackedField<Stage> stage;
     Countdown combat_end;
