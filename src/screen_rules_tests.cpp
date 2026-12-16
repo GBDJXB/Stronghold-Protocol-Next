@@ -226,7 +226,7 @@ void run_screen_rules_tests() {
         auto bare=blank_observations();
         set(bare,TextAnchor::RoundLabel,"回合",.95);
         set(bare,TextAnchor::RestPhase,"休息一下",.95);
-        bare.funds_layout.yellow_icon_pixels=200;
+        bare.funds_layout.yellow_icon_pixels=550;
         bare.combat_structure.visible_regions=6;
         classification<OrdinaryRest>(classify(bare),"Rest without readable shop buttons was not classified");
         auto covered=bare;
@@ -234,9 +234,13 @@ void run_screen_rules_tests() {
         expect_rejected(covered,RejectReason::InsufficientSupportedText,
             "insufficient_supported_text","A banner over the playfield passed as ordinary rest");
         auto no_pill=bare;
-        no_pill.funds_layout.yellow_icon_pixels=199;
+        no_pill.funds_layout.yellow_icon_pixels=549;
         expect_rejected(no_pill,RejectReason::InsufficientSupportedText,
-            "insufficient_supported_text","Rest text without the funds pill passed as ordinary rest");
+            "insufficient_supported_text","Rest text with a dimmed funds pill passed as ordinary rest");
+        auto sand=bare;
+        sand.funds_layout.outside_glyph=true;
+        expect_rejected(sand,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A map the color of the funds icon passed as ordinary rest");
         auto leaving=bare;
         leaving.transition_chevron_pixels=40;
         expect_rejected(leaving,RejectReason::CombatTransitionAnimation,

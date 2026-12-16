@@ -209,10 +209,12 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     // The shop buttons are absent while the shop is collapsed and faint while it opens.
     // The funds pill stays, and the round banner and the enemy preview cover the playfield.
     if(round.text=="回合" && round.confidence>=.95 && rest.text=="休息一下" && rest.confidence>=.95) {
-        const int icon=observations.funds_layout.yellow_icon_pixels;
+        const auto& funds=observations.funds_layout;
         const int regions=observations.combat_structure.visible_regions;
-        evidence.push_back("rest_funds_icon_pixels="+std::to_string(icon)+";visible_playfield_regions="+std::to_string(regions));
-        if(icon>=funds_icon_min_pixels && regions==6) return finish(OrdinaryRest{});
+        evidence.push_back("rest_funds_icon_pixels="+std::to_string(funds.yellow_icon_pixels)+
+            ";outside_glyph="+(funds.outside_glyph ? "true" : "false")+";visible_playfield_regions="+std::to_string(regions));
+        // A sand map matches the icon color but spills over the pill; a dragged operator dims the pill.
+        if(funds.yellow_icon_pixels>=550 && !funds.outside_glyph && regions==6) return finish(OrdinaryRest{});
     }
     if(round.text=="回合" && round.confidence>=.95 && combat_controls &&
        visible_combat_structure(observations.combat_structure,evidence))
