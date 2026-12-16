@@ -8,6 +8,7 @@ import unittest
 
 import test_knowledge_sqlite_complete as complete
 import test_knowledge_ski02_audit_gate as audit_fixture
+import test_knowledge_sqlite_operators as operator_fixture
 import validate_knowledge_sqlite_complete as auditor
 
 
@@ -97,6 +98,41 @@ class SKI03(unittest.TestCase):
             self.manifest(name,remove)
             (self.f.store/name/'knowledge.sqlite3').unlink()
         self.assertEqual(self.compare()['comparison_status'],'unknown')
+
+    def test_jointly_deleted_operator_relations_are_unknown_without_databases(self):
+        self.f = operator_fixture.OperatorKnowledgeCLI()
+        self.f.setUp()
+        self.addCleanup(self.f.doCleanups)
+        baseline = {}
+        for name in ('old', 'new'):
+            self.f.build(name)
+            directory = self.f.store / name
+            baseline[name] = json.loads((directory / 'manifest.json').read_text('utf-8'))
+            (directory / 'knowledge.sqlite3').unlink()
+        self.assertEqual(self.compare()['comparison_status'], 'comparable')
+
+        for table, form in [('form_traits', None), ('form_traits', 'ordinary'),
+                            ('operator_wiki_traits', None), ('operator_form_records', None)]:
+            with self.subTest(table=table, form=form):
+                for name, original in baseline.items():
+                    manifest = copy.deepcopy(original)
+                    summary = manifest['record_digests']
+                    for group in (summary, summary['identities']):
+                        relations = group['relations']
+                        if form:
+                            del relations[table]['["ordinary","trait_a"]']
+                        elif table == 'operator_form_records':
+                            group['entities']['form'].clear()
+                            for related in ('operator_form_records', 'form_traits', 'form_memberships',
+                                            'form_covenant_gains', 'gain_targets'):
+                                relations[related].clear()
+                        else:
+                            relations[table].clear()
+                    path = self.f.store / name / 'manifest.json'
+                    path.write_text(json.dumps(manifest), encoding='utf-8')
+                result = self.compare()
+                self.assertEqual(result['comparison_status'], 'unknown')
+                self.assertEqual(result['unknown_reasons'], [f'missing mandatory {table} records'])
 
     def test_jointly_missing_effect_clause_inventory_is_unknown(self):
         for name in ('old','new'):

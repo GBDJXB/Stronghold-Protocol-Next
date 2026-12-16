@@ -125,9 +125,13 @@ def validate_summary(summary, metadata):
     for kind, (table, _) in ENTITY_TABLES.items():
         related = {json.loads(key)[0] for key in summary['relations'][table]}
         require(related == set(summary['entities'][kind]), 'entity/relation inventory differs')
-    covenants = set(summary['entities']['covenant'])
-    for table in ('covenant_conditions', 'covenant_applicability', 'covenant_effect_clauses'):
-        require({json.loads(key)[0] for key in summary['relations'][table]} == covenants,
+    for table, kind in (('covenant_conditions', 'covenant'),
+                        ('covenant_applicability', 'covenant'),
+                        ('covenant_effect_clauses', 'covenant'),
+                        ('form_traits', 'form'),
+                        ('operator_wiki_traits', 'operator')):
+        owners = {json.loads(key)[0] for key in summary['relations'][table]}
+        require(owners == set(summary['entities'][kind]),
                 f'missing mandatory {table} records')
     clause_ids = {tuple(json.loads(key)[:2])
                   for key in summary['relations']['covenant_effect_clauses']}
@@ -160,6 +164,9 @@ def validate_summary(summary, metadata):
                             'invalid relation identity key')
                     require(all(record[column] == value for column, value in zip(keys[name], values) if column in record),
                             'inconsistent relation identity key')
+    form_records = summary['identities']['relations']['operator_form_records']
+    require({proof['record']['operator_id'] for proof in form_records.values()}
+            == set(summary['entities']['operator']), 'missing mandatory operator_form_records records')
 
 
 def compare_records(store, older, newer):
