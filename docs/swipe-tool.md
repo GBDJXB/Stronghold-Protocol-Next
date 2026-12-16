@@ -37,7 +37,7 @@
 | 已确认状态、状态版本、窗口复验、急停、输入故障锁存、已结算 ID 集合 | 共享 | 同上。 |
 | 转移 ID | 与 `transitions` 共用一个命名空间 | 准入时拒绝两个列表中重复的 ID。`click()` 选中划动转移返回 `transition_requires_swipe`，`swipe()` 选中点击转移返回 `transition_requires_click`。 |
 | `ClickInput::inspect_target()` | 复用 | 复验语义相同。原生适配器同时实现两个接口。 |
-| `ClickInput::left_down/left_up` | 不复用，新增 `SwipeInput` | `ClickSubmission` 是同一点按放的契约；划动需要移动和节拍等待，改写原契约会改变点击语义。 |
+| `ClickInput::press/release` | 划动使用 `SwipeInput` | 两个接口共用 `InputReport`。划动还需要移动、节拍等待和独立的提交参数。 |
 | `ClickEvent` | 扩展：可选 `SwipeTrace swipe` | 待确认、超时和暂停事件继续用 `ClickEvent` 交付，`observe()` 与 `poll()` 返回类型不变。 |
 | `ClickPauseReason` | 扩展：`input_interrupted` | 划动中途中断，见「失败与取消」。 |
 | 构造函数 | 新增带 `SwipeInput&` 的重载 | 未注入时 `swipe()` 返回 `swipe_unavailable`，现有调用方不变。 |
@@ -103,7 +103,7 @@ release                                // 非 applied → 锁存 input_fault
 - **唯一释放**：`press` 报告 `applied` 或 `unknown` 后，workflow 在所有路径上恰好调用一次 `release`，包括急停、移动失败、窗口变化和迟到。释放责任由单一执行线程持有，用不分配内存的作用域守卫实现，先标记「已尝试」再调用，绝不重发。
 - **释放不做检查**：`release` 只发一次不带移动的抬起，不复验窗口、不核对光标、不重定向到其他窗口，窗口已销毁也照常发送。常规校验失败不能导致跳过抬起。系统级抬起会在当前光标处结束拖动；能保证的只有释放尝试次数，无法回滚游戏侧的效果。
 - **急停**：急停由外部锁存，workflow 只读不清除。每次等待返回后、每次移动前读取；触发后不再移动，立即释放。不先移回起点再释放：那是一次额外的大跨度移动，与急停「停止产生新效果」的目的相反。
-- **故障锁存**：`release` 未报告 `applied`，或 `press` 报告 `unknown`，都设置 `input_fault`，与点击的释放失败相同，任何恢复都不能清除。
+- **故障锁存**：`release` 未报告 `applied`，或 `press` 报告 `unknown`，都设置 `input_fault`。点击使用相同的锁存条件。任何恢复都不能清除故障。
 - **不自动恢复**：中途中断进入 `paused/input_interrupted`。与 `observation_timeout`、`unexpected_state` 一样，只能经 `resume()` 和注入的 `ClickResumeAuthority` 恢复，再以新帧解锁；急停仍锁存或故障已锁存时拒绝恢复。观测、点击、划动和策略代码都不调用该授权边界。恢复只重建局面，不重放手势。
 - **不屏蔽用户输入**：不调用 `BlockInput`。MAA 的 WithCursorPos 方法会在手势期间屏蔽输入 [F2][F4]，可能连急停热键一起挡住。不抢前台，结束后也不把光标移回原位。
 
@@ -130,7 +130,7 @@ release                                // 非 applied → 锁存 input_fault
 - `move` 之前：核对窗口身份、客户区几何、可用性和前台，并确认当前光标与上一次送达位置一致（容差 2 px）。`SendInput` 是异步的，所以这项核对放在下一步之前，而不是插入之后立即读取。任一不符报告 `not_applied`，诊断码为 `window_changed`、`focus_lost` 或 `pointer_conflict`。光标不一致说明用户在划动期间动了鼠标。完整的用户输入避让机制仍按点击工具的约定留待后续设计。
 - `release`：只插入 `LEFTUP`，不带移动标志。
 - 急停：适配器只读急停标志，在每次插入移动或 `LEFTDOWN` 之前和等待光标到位的每一轮读取，置位时报告 `not_applied`（`emergency_stop`）；`LEFTUP` 之前不读，释放照常发送。workflow 的急停检查仍然有效，适配器内的检查缩短复验耗时造成的空档。
-- 点击路径的 `left_down` 若在插入后才报告失败（结果未知），先尽力插入一次 `LEFTUP` 再抛出，满足 `ClickInput` 「抛出时不得保持按下」的契约。
+- 点击适配器直接报告按下结果。若结果为 `unknown`，点击 workflow 负责尝试一次松键并锁存故障。
 - 所有 Win32 调用集中在 `src/native_input_win32.cpp` 的 `MouseOs` 实现中；离线测试替换为假实现，不插入真实输入。
 
 #### 合成触控

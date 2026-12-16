@@ -53,14 +53,16 @@ public:
         ++inspections;
         return inspector(window);
     }
-    void left_down(const ClickSubmission& submission) override {
+    InputReport press(const ClickSubmission& submission) noexcept override {
         active_submission_ = &submission;
         calls.push_back({true, submission});
+        return {InputOutcome::applied, {}};
     }
-    void left_up(const ClickSubmission& submission) override {
+    InputReport release(const ClickSubmission& submission) noexcept override {
         reused_submission_pair = active_submission_ == &submission;
         active_submission_ = nullptr;
         calls.push_back({false, submission});
+        return {InputOutcome::applied, {}};
     }
 };
 class FakeClickClock final : public ClickClock {
@@ -96,13 +98,15 @@ public:
     Window inspect_target(const Window& window) override {
         return window;
     }
-    void left_down(const ClickSubmission&) override {
+    InputReport press(const ClickSubmission&) noexcept override {
         clock_.set(1250);
         ++downs;
+        return {InputOutcome::applied, {}};
     }
-    void left_up(const ClickSubmission&) override {
+    InputReport release(const ClickSubmission&) noexcept override {
         clock_.set(1750);
         ++ups;
+        return {InputOutcome::applied, {}};
     }
 
     std::atomic<int> downs{0};
@@ -157,13 +161,15 @@ public:
     Window inspect_target(const Window& window) override {
         return window;
     }
-    void left_down(const ClickSubmission&) override {
+    InputReport press(const ClickSubmission&) noexcept override {
         ++downs;
         down_entered = true;
         while (!release_down.load()) std::this_thread::yield();
+        return {InputOutcome::applied, {}};
     }
-    void left_up(const ClickSubmission&) override {
+    InputReport release(const ClickSubmission&) noexcept override {
         ++ups;
+        return {InputOutcome::applied, {}};
     }
 };
 class BlockingInspectionClickInput final : public ClickInput {
@@ -179,11 +185,13 @@ public:
             std::this_thread::yield();
         return window;
     }
-    void left_down(const ClickSubmission&) override {
+    InputReport press(const ClickSubmission&) noexcept override {
         ++downs;
+        return {InputOutcome::applied, {}};
     }
-    void left_up(const ClickSubmission&) override {
+    InputReport release(const ClickSubmission&) noexcept override {
         ++ups;
+        return {InputOutcome::applied, {}};
     }
 };
 class EmptyReleaseFailureClickInput final : public ClickInput {
@@ -194,12 +202,13 @@ public:
     Window inspect_target(const Window& window) override {
         return window;
     }
-    void left_down(const ClickSubmission&) override {
+    InputReport press(const ClickSubmission&) noexcept override {
         ++downs;
+        return {InputOutcome::applied, {}};
     }
-    void left_up(const ClickSubmission&) override {
+    InputReport release(const ClickSubmission&) noexcept override {
         ++ups;
-        throw std::runtime_error("");
+        return {InputOutcome::not_applied, {}};
     }
 };
 class StopDuringDownClickInput final : public ClickInput {
@@ -211,12 +220,14 @@ public:
     Window inspect_target(const Window& window) override {
         return window;
     }
-    void left_down(const ClickSubmission&) override {
+    InputReport press(const ClickSubmission&) noexcept override {
         ++downs;
         stop_ = true;
+        return {InputOutcome::applied, {}};
     }
-    void left_up(const ClickSubmission&) override {
+    InputReport release(const ClickSubmission&) noexcept override {
         ++ups;
+        return {InputOutcome::applied, {}};
     }
 
 private:
@@ -230,11 +241,13 @@ public:
     Window inspect_target(const Window& window) override {
         return window;
     }
-    void left_down(const ClickSubmission&) override {
-        if (++downs == 1) throw std::runtime_error("");
+    InputReport press(const ClickSubmission&) noexcept override {
+        if (++downs == 1) return {InputOutcome::not_applied, {}};
+        return {InputOutcome::applied, {}};
     }
-    void left_up(const ClickSubmission&) override {
+    InputReport release(const ClickSubmission&) noexcept override {
         ++ups;
+        return {InputOutcome::applied, {}};
     }
 };
 
@@ -2075,7 +2088,7 @@ void test_overlapping_clicks_and_input_faults() {
     const auto down_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (!blocking_input.down_entered.load() && std::chrono::steady_clock::now() < down_deadline)
         std::this_thread::yield();
-    expect(blocking_input.down_entered.load(), "The first synthetic click never reached left_down.");
+    expect(blocking_input.down_entered.load(), "The first synthetic click never reached press.");
     blocking_clock.set(20001);
     expect(observe_current_state(
                concurrent_click_workflow, synthetic_state, 20001, "executing-state-bypass").code ==
@@ -2164,14 +2177,14 @@ void test_overlapping_clicks_and_input_faults() {
     request.state_version = 7;
     const auto release_failure = release_failure_workflow.click(request);
     expect(release_failure.admitted && !release_failure.submitted &&
-           release_failure.code == "click_release_failed",
-           "An empty left_up exception was not reported as a release failure.");
+           release_failure.code == "click_release_failed" && !release_failure.message.empty(),
+           "A release failure without a diagnostic code was not reported as a release failure.");
     request.request_id = "synthetic-after-release-failure";
     const auto after_release_failure = release_failure_workflow.click(request);
     expect(!after_release_failure.admitted && after_release_failure.code == "click_faulted",
-           "An empty left_up exception did not lock out later input.");
+           "A release failure without a diagnostic code did not lock out later input.");
     expect(release_failure_input.downs.load() == 1 && release_failure_input.ups.load() == 1,
-           "Input continued after a failed left_up.");
+           "Input continued after a failed release.");
     const auto faulted_resume = release_failure_workflow.resume("operator-fault-token");
     const auto faulted_status = release_failure_workflow.status();
     expect(!faulted_resume.authorized &&
@@ -2193,15 +2206,16 @@ void test_overlapping_clicks_and_input_faults() {
     request.state_version = 7;
     const auto stopped_click = stopping_workflow.click(request);
     expect(stopped_click.admitted && stopped_click.submitted &&
-           stopped_click.code == "emergency_stop_during_click",
-           "Emergency stop during left_down was not reported.");
+           stopped_click.code == "emergency_stop_during_click" &&
+           stopped_click.event.outcome == stopped_click.code,
+           "Emergency stop during press was not reported.");
     expect(stopping_input.downs.load() == 1 && stopping_input.ups.load() == 1,
-           "Emergency stop during left_down did not release the matching button.");
+           "Emergency stop during press did not release the matching button.");
     request.request_id = "synthetic-after-stop-during-down";
     const auto after_stopped_click = stopping_workflow.click(request);
     expect(!after_stopped_click.admitted && after_stopped_click.code == "emergency_stop" &&
            stopping_input.downs.load() == 1 && stopping_input.ups.load() == 1,
-           "Emergency stop during left_down did not block later input.");
+           "Emergency stop during press did not block later input.");
 
     PressFailureClickInput press_failure_input;
     FakeClickClock press_failure_clock(23000);
@@ -2216,13 +2230,12 @@ void test_overlapping_clicks_and_input_faults() {
     const auto press_failure = press_failure_workflow.click(request);
     expect(press_failure.admitted && !press_failure.submitted &&
            press_failure.code == "click_press_failed" && press_failure_input.ups.load() == 0,
-           "A failed left_down was not terminated without an unmatched left_up.");
-    request.request_id = "synthetic-after-press-failure";
+           "A failed press was not terminated without an unmatched release.");
     const auto after_press_failure = press_failure_workflow.click(request);
     expect(after_press_failure.admitted && after_press_failure.submitted &&
            after_press_failure.code == "ok" &&
            press_failure_input.downs.load() == 2 && press_failure_input.ups.load() == 1,
-           "A left_down exception incorrectly retained the execution claim.");
+           "A failed press incorrectly retained the execution claim.");
 }
 
 } // namespace

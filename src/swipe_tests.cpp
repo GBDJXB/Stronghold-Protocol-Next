@@ -71,6 +71,8 @@ public:
         : clock_(clock), stop_(stop) {}
 
     std::vector<Time> steps{ms(10)};
+    InputReport click_press_report{InputOutcome::applied, {}};
+    InputReport click_release_report{InputOutcome::applied, {}};
     InputReport press_report{InputOutcome::applied, {}};
     InputReport release_report{InputOutcome::applied, {}};
     std::vector<InputReport> move_reports;
@@ -89,11 +91,13 @@ public:
         record(CallKind::inspect);
         return inspector(window);
     }
-    void left_down(const ClickSubmission& submission) override {
+    InputReport press(const ClickSubmission& submission) noexcept override {
         record(CallKind::click_down, submission.point);
+        return click_press_report;
     }
-    void left_up(const ClickSubmission& submission) override {
+    InputReport release(const ClickSubmission& submission) noexcept override {
         record(CallKind::click_up, submission.point);
+        return click_release_report;
     }
     Time step_100ns() const noexcept override {
         record(CallKind::step);
@@ -401,6 +405,54 @@ void expect_input_fault(SwipeFixture& fixture) {
     expect(!resume.authorized && resume.code == "click_faulted" && fixture.authority.calls == 0 &&
                fixture.input.call_count() == calls,
            "A faulted workflow must refuse input and recovery without calling either adapter.");
+}
+
+void test_click_input_outcomes() {
+    using enum InputOutcome;
+    struct Case {
+        InputOutcome press;
+        InputOutcome release;
+        const char* code;
+        ClickPhase phase;
+        bool submitted;
+        bool input_enabled;
+        std::size_t releases;
+    };
+    const Case cases[]{
+        {not_applied, applied,     "click_press_failed",   ClickPhase::idle, false, true, 0},
+        {not_applied, not_applied, "click_press_failed",   ClickPhase::idle, false, true, 0},
+        {not_applied, unknown,     "click_press_failed",   ClickPhase::idle, false, true, 0},
+        {unknown,     applied,     "click_press_unknown",  ClickPhase::paused, false, false, 1},
+        {unknown,     not_applied, "click_release_failed", ClickPhase::paused, false, false, 1},
+        {unknown,     unknown,     "click_release_failed", ClickPhase::paused, false, false, 1},
+        {applied,     applied,     "ok",                   ClickPhase::pending_confirmation, true, false, 1},
+        {applied,     not_applied, "click_release_failed", ClickPhase::paused, false, false, 1},
+        {applied,     unknown,     "click_release_failed", ClickPhase::paused, false, false, 1},
+    };
+    for (const auto& test : cases) {
+        SwipeFixture fixture;
+        constexpr std::string_view press_detail = "press_diagnostic";
+        constexpr std::string_view release_detail = "release_diagnostic";
+        fixture.input.click_press_report = {test.press, test.press == applied ? "" : press_detail};
+        fixture.input.click_release_report = {
+            test.release, test.release == applied ? "" : release_detail};
+        fixture.seed();
+        const auto result = fixture.workflow.click(fixture.click_request());
+        const auto status = fixture.workflow.status();
+        expect(result.code == test.code && result.admitted && result.event.admitted &&
+                   result.submitted == test.submitted && result.event.submitted == test.submitted &&
+                   result.phase == test.phase && status.phase == test.phase &&
+                   status.input_enabled == test.input_enabled &&
+                   fixture.input.calls(CallKind::click_down).size() == 1 &&
+                   fixture.input.calls(CallKind::click_up).size() == test.releases,
+               test.code);
+        expect((result.message.find(press_detail) != std::string::npos) == (test.press != applied) &&
+                   (result.message.find(release_detail) != std::string::npos) ==
+                       (test.releases != 0 && test.release != applied),
+               "A click message did not preserve the relevant input diagnostics.");
+        if (test.phase == ClickPhase::paused)
+            expect_input_fault(fixture);
+    }
 }
 
 void test_swipe_release_guarantee() {
@@ -906,6 +958,7 @@ void test_swipe_confirmation() {
 } // namespace
 
 void test_swipe_workflow() {
+    test_click_input_outcomes();
     test_swipe_plan();
     test_swipe_admission();
     test_swipe_release_guarantee();

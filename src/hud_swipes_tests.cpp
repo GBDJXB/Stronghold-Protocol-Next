@@ -87,8 +87,8 @@ public:
     int presses = 0;
 
     Window inspect_target(const Window& window) override { return window; }
-    void left_down(const ClickSubmission&) override {}
-    void left_up(const ClickSubmission&) override {}
+    InputReport press(const ClickSubmission&) noexcept override { return {InputOutcome::applied, {}}; }
+    InputReport release(const ClickSubmission&) noexcept override { return {InputOutcome::applied, {}}; }
     ClickMonotonicTime step_100ns() const noexcept override { return 100'000; }
     InputReport press(const SwipeSubmission&) noexcept override {
         ++presses;

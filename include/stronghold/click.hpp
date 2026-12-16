@@ -339,19 +339,18 @@ struct ClickSubmission {
     const ClickRequestId request_id;
 };
 
-// For each admitted request the workflow attempts left_down exactly once. If left_down
-// returns, it invokes exactly one matching left_up at the same target and point. A
-// successful down must have committed a press. If down throws, it must not leave the
-// button held. After a successful down the workflow always attempts up, including when
-// emergency stop changes during input.
+// An admitted click attempts press once. If it reports applied or unknown, the
+// workflow calls release once with the same submission, even during emergency
+// stop. If press reports not_applied, the workflow does not call release.
+// Release attempts to end the press without moving or re-inspecting the target.
 class ClickInput {
 public:
     virtual ~ClickInput() = default;
     // Re-inspect the target immediately before input. The workflow checks identity,
     // geometry and usability again because the confirmed state may predate this call.
     virtual Window inspect_target(const Window& expected) = 0;
-    virtual void left_down(const ClickSubmission& submission) = 0;
-    virtual void left_up(const ClickSubmission& submission) = 0;
+    virtual InputReport press(const ClickSubmission& submission) noexcept = 0;
+    virtual InputReport release(const ClickSubmission& submission) noexcept = 0;
 };
 
 struct SwipeSubmission {
