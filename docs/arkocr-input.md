@@ -34,7 +34,7 @@ stronghold-capture.exe inspect-archive --archive <数据包目录> --frame <n>
 
 `ReferenceView` 实现这一映射。缩放写成整数比 `numerator / denominator`（宽度适配时为 `W / 1920`，否则为 `H / 1080`），裁剪在 1/(2·denominator) 源像素的整数网格上计算，`crop(region)` 输出参考尺寸的 RGB 帧，每个像素取其在源图中覆盖区域的面积加权平均值。1920×1200 时缩放为 1、剩余空间为 0，逐行复制原像素，结果与改动前逐字节一致。
 
-`observation.cpp` 的每处 OCR 搜索区和像素检查都声明横向停靠（`Anchor`）和纵向停靠（`Dock`），阈值按参考像素计。识别器版本为 `maa-structure-core-special-v15`。v12 在普通局内画面上增加 HUD 盟约栏的单帧视图位置（`covenant_bar`，见[划动工具](swipe-tool.md#hud-盟约栏的视图位置与划动转移)），只用圆环像素几何，不调用 OCR。
+`observation.cpp` 的每处 OCR 搜索区和像素检查都声明横向停靠（`Anchor`）和纵向停靠（`Dock`），阈值按参考像素计。识别器版本为 `maa-structure-core-special-v16`。v12 在普通局内画面上增加 HUD 盟约栏的单帧视图位置（`covenant_bar`，见[划动工具](swipe-tool.md#hud-盟约栏的视图位置与划动转移)），只用圆环像素几何，不调用 OCR。
 
 ### 实测依据
 

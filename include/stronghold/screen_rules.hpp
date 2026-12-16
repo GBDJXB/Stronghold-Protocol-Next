@@ -3,7 +3,9 @@
 #include <variant>
 namespace stronghold {
 enum class ScreenCategory { Unknown, OutOfGame, OrdinaryInGame, SpecialInGame };
-enum class OutOfGameScreen { DifficultySelection, ProtocolEntry, MainMenu };
+enum class OutOfGameScreen {
+    DifficultySelection, ProtocolEntry, MainMenu, SettlementCompleted, SettlementInterrupted
+};
 enum class SpecialView { CovenantOverlay, RoleSkillOverlay };
 enum class OrdinaryReason { RestAnchors, CombatStructure, BossCombatStructure };
 enum class RejectReason {

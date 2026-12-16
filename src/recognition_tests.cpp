@@ -33,7 +33,7 @@ void test_development_fields() {
     constexpr const char* transition="unsupported_combat_transition_animation";
     const std::vector<ScreenSample> win_screens{
         {148,"unknown",transition,{}},{210,"unknown",transition,{}},{492,"unknown",transition,{}},
-        {16,"unknown","insufficient_supported_text",{}},{87,"unknown","unsupported_result_overlay",{}},
+        {16,"unknown","insufficient_supported_text",{}},{509,"out_of_game","match_settlement_completed",{}},{87,"unknown","unsupported_result_overlay",{}},
         {123,"unknown",transition,{}},{276,"unknown","insufficient_supported_text",{}},
         {493,"ordinary_in_game","boss_bar_combat_control_and_playfield_structure",{}},
         {504,"ordinary_in_game","boss_bar_combat_control_and_playfield_structure",{}},
@@ -43,6 +43,8 @@ void test_development_fields() {
         {456,"ordinary_in_game",rest,11},{485,"ordinary_in_game",rest,0},{471,"ordinary_in_game",rest,{}}};
     const std::vector<ScreenSample> loss_screens{
         {31,"unknown",transition,{}},{150,"unknown",transition,{}},{88,"unknown",transition,{}},
+        {174,"out_of_game","match_settlement_interrupted",{}},{181,"out_of_game","match_settlement_interrupted",{}},
+        {173,"unknown","insufficient_supported_text",{}},
         {85,"ordinary_in_game",rest,6},{149,"ordinary_in_game",rest,8}};
     std::size_t stage_failures=0, stage_checks=0;
     const auto check_package=[&](const fs::path& package,const char* package_label,

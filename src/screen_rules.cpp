@@ -61,7 +61,8 @@ const char* name(Stage stage) {
 }
 const char* reason_name(OutOfGameScreen screen) {
     static constexpr const char* names[]{
-        "difficulty_selection_text","protocol_entry_text_anchors","main_menu_text_anchors"
+        "difficulty_selection_text","protocol_entry_text_anchors","main_menu_text_anchors",
+        "match_settlement_completed","match_settlement_interrupted"
     };
     return enum_name(screen,names);
 }
@@ -127,6 +128,12 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& team=read(TextAnchor::MainTeam);
     if(terminal.text=="终端" && terminal.confidence>=.8 && team.text=="编队" && team.confidence>=.9)
         return finish(OutOfGame{OutOfGameScreen::MainMenu});
+    const auto& settlement=read(TextAnchor::SettlementTitle);
+    const auto& level=read(TextAnchor::SettlementLevel);
+    if(settlement.confidence>=.95 && level.confidence>=.9 && level.text.starts_with("规程等级")) {
+        if(settlement.text=="模拟完成") return finish(OutOfGame{OutOfGameScreen::SettlementCompleted});
+        if(settlement.text=="模拟中断") return finish(OutOfGame{OutOfGameScreen::SettlementInterrupted});
+    }
 
     const auto& info_leader=read(TextAnchor::InformationLeader);
     const auto& info_first=read(TextAnchor::InformationTrainingFirst);
