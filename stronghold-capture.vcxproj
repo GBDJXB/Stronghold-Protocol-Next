@@ -33,6 +33,7 @@
       <WarningLevel>Level4</WarningLevel>
       <TreatWarningAsError>true</TreatWarningAsError>
       <SDLCheck>true</SDLCheck>
+      <ControlFlowGuard>Guard</ControlFlowGuard>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <DebugInformationFormat>None</DebugInformationFormat>
@@ -45,6 +46,7 @@
       <AdditionalDependencies>user32.lib;ole32.lib;windowscodecs.lib;shell32.lib;d3d11.lib;dxgi.lib;dwmapi.lib;gdi32.lib;windowsapp.lib;runtimeobject.lib;psapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>false</GenerateDebugInformation>
       <LinkIncremental>false</LinkIncremental>
+      <CETCompat>true</CETCompat>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
