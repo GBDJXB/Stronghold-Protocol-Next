@@ -14,14 +14,15 @@
 
 | 不变量 | 破坏方式 | 自动检查 |
 | --- | --- | --- |
-| 真实效果对应可见文本、明确数值及条件 | 隐藏释义进入文本、漏掉资金/技力参数 | `test_knowledge_fixed_sources.py` |
+| 盟约效果、所属盟约和特质只包含可见文本。效果保留明确数值及条件 | 隐藏释义进入文本、漏掉资金/技力参数 | `test_knowledge_fixed_sources.py`、`test_knowledge.py`、`test_knowledge_sqlite_operators.py`、`test_knowledge_ski02_audit_gate.py` |
 | 成员边双向一致且目标存在 | 单向删除、双向各自重复、删除目标、清空形态集合 | `test_knowledge_invariant_matrix.py` 的来源成员矩阵：6 个场景 |
 | 明确参数绑定正确对象、事件、条件 | 同值集合互换普通/精锐、触发事件、同一行或跨行条件 | `test_knowledge_sqlite_complete.py` 的参数上下文回归 |
 | 空选择不能绕过完整来源校验 | 空 operator_ids、空形态加悬空边 | 同文件的 empty_operator_selection 回归 |
 | 公开契约独立于业务摘要 | 删表、改列、表替换成同列视图，同时更新数据库哈希 | `test_knowledge_invariant_matrix.py` 的契约矩阵：3 个场景 |
 | 自报清单不能缩小接口范围 | 删业务表/视图并移除摘要条目 | `test_knowledge_sqlite_contract.py` |
 | 默认选择跳过不合法候选 | 损坏新库公共契约、非法目录 ID | 契约矩阵与 `test_knowledge_sqlite_history.py` |
-| 快照身份在 Windows 可表示 | 尾点、设备保留名及扩展形式 | `test_knowledge_sqlite_history.py` |
+| 快照身份在 Windows 可表示 | 尾点、设备保留名及扩展形式 | `test_knowledge.py`、`test_knowledge_sqlite_history.py` |
+| 比较摘要覆盖每个形态的特质和每个干员的 Wiki 特质及形态 | 两端删除全部特质关系、单个形态的特质关系、全部 Wiki 特质或某干员的所有形态 | `test_knowledge_ski03.py` |
 
 构建拒绝类矩阵检查未创建新发布目录、保留原快照字节并仍能公开查询；损坏既有库的矩阵检查显式查询拒绝及默认选择回退。测试改动输入后同步其来源哈希，避免仅因哈希不符而“碰巧拒绝”。
 

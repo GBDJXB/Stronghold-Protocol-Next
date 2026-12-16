@@ -94,6 +94,19 @@ def audit_source_links(db, season, soup, operators, forms, traits, roster=None):
         assert len(actual) == len(rows) and set(actual) == rows, f'{table}: source linkage differs'
 
 
+def visible_copy(element):
+    """Remove hidden Wiki annotations from the independently audited text."""
+    visible = copy.deepcopy(element)
+    for node in list(visible.find_all(True)):
+        if node.parent is None:
+            continue
+        style = node.get('style', '')
+        if (node.has_attr('hidden') or
+                re.search(r'(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)', style, re.I)):
+            node.decompose()
+    return visible
+
+
 def audit(root, database, compare=None):
     if not __debug__:
         raise RuntimeError('complete-source audit requires Python assertions; optimized execution is unsupported')
@@ -158,21 +171,12 @@ def audit(root, database, compare=None):
             assert stored[:2] == (name,bond['activeCount']) and stored[3] == bond['desc']
             table = next(b for b in soup.find_all('b') if b.get_text(strip=True)==name).find_parent('table')
             rows = table.find('tbody',recursive=False).find_all('tr',recursive=False)
-            # Audit rendered rule text independently; hidden Wiki tooltips are
-            # explanatory page content, not part of the visible covenant rule.
-            visible = copy.deepcopy(rows[1])
-            for node in list(visible.find_all(True)):
-                if node.parent is None:
-                    continue
-                style = node.get('style', '')
-                if (node.has_attr('hidden') or
-                        re.search(r'(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)', style, re.I)):
-                    node.decompose()
+            visible = visible_copy(rows[1])
             assert re.sub(r'\s+','',stored[2]) == re.sub(r'\s+','',visible.get_text()), f'{name}: visible Wiki rule differs'
             assert db.execute('SELECT url,srcset,resource_source_id FROM resources WHERE covenant_id=?',(bid,)).fetchone() == (wiki_covenants[name]['icon']['src'],wiki_covenants[name]['icon']['srcset'],bond['iconId'])
         for oid,name in expected_ops.items():
             assert name in roster, f'{name}: missing source roster row'
-            cell = copy.deepcopy(roster[name][1][2])
+            cell = visible_copy(roster[name][1][2])
             label = next(div for div in cell.find_all('div',recursive=False) if re.search(r'position\s*:\s*absolute',div.get('style','')))
             type_text = label.get_text(strip=True)
             label.decompose()

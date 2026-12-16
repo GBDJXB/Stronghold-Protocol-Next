@@ -71,6 +71,17 @@ class OperatorKnowledgeCLI(unittest.TestCase):
             self.assertEqual(db.execute('SELECT COUNT(DISTINCT operator_id), COUNT(*) FROM operator_forms').fetchone(), (1, 2))
         self.assertEqual(self.query("SELECT COUNT(*) FROM operator_forms WHERE name='Missing'")['rows'], [[0]])
 
+    def test_wiki_trait_records_exclude_hidden_annotations(self):
+        path = self.root / self.roster_file
+        path.write_text(path.read_text('utf-8').replace(
+            'Conditional +1', 'Conditional +1<span hidden>Hidden tip</span>'), encoding='utf-8')
+        self.refresh_hashes()
+        self.build()
+        result = self.query('''SELECT type_source_text, source_text FROM operator_wiki_traits
+            WHERE operator_id='char_example' ORDER BY segment_index''')
+        self.assertEqual(result['rows'], [['持续叠加', 'Conditional +1'],
+                                          ['持续叠加', 'Conditional +2']])
+
     def test_gains_keep_explicit_targets_conditions_and_unknown_numeric_semantics_separate(self):
         self.build()
         result = self.query("""SELECT f.form_state, g.target_rule, g.mapping_status, c.name,

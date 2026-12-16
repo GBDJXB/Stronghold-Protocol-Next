@@ -14,6 +14,8 @@ import tempfile
 import bs4
 from bs4 import BeautifulSoup
 
+from knowledge_snapshot_ids import valid_snapshot_id
+
 FORMAT_VERSION = 1
 EXTRACTOR_VERSION = '1.0.0'
 
@@ -84,8 +86,22 @@ def validate_manifest(manifest, raw):
         require(source['page_revision'] is None, 'page revision unavailable in source')
 
 
-def text_with_breaks(element):
+def visible_copy(element):
+    """Exclude explicitly hidden annotations without changing archived source bytes."""
     element = copy.deepcopy(element)
+    for node in list(element.find_all(True)):
+        if node.attrs is None:  # Its hidden ancestor has already been decomposed.
+            continue
+        style = node.get('style', '')
+        if (node.name in {'script', 'style', 'noscript'} or node.has_attr('hidden')
+                or re.search(r'(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b',
+                             style, re.IGNORECASE)):
+            node.decompose()
+    return element
+
+
+def text_with_breaks(element):
+    element = visible_copy(element)
     for br in element.find_all('br'):
         br.replace_with('\n')
     return '\n'.join(line.strip() for line in element.get_text().splitlines() if line.strip())
@@ -213,7 +229,7 @@ def extract_operators(soup, selected, table_positions):
         memberships = text_with_breaks(cells[1]).splitlines()
         require(bool(memberships) and len(memberships) == len(set(memberships)),
                 f'{name}: missing or duplicate membership')
-        trait = copy.deepcopy(cells[2])
+        trait = visible_copy(cells[2])
         labels = [div for div in trait.find_all('div', recursive=False)
                   if re.search(r'position\s*:\s*absolute', div.get('style', ''))]
         require(len(labels) == 1 and bool(labels[0].get_text(strip=True)),
@@ -378,8 +394,7 @@ def main():
         command.add_argument('--snapshot-id', required=True)
     args = parser.parse_args()
     try:
-        require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,99}', args.snapshot_id) is not None,
-                'invalid snapshot_id')
+        require(valid_snapshot_id(args.snapshot_id), 'invalid snapshot_id')
         print(json.dumps(build(args) if args.command == 'build' else query(args), ensure_ascii=False))
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:

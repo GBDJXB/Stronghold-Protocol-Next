@@ -20,7 +20,7 @@ python -X utf8 scripts/knowledge.py candidates --store knowledge-local --snapsho
 python -X utf8 scripts/knowledge.py candidates --store knowledge-local --snapshot-id <标识> --kind operator
 ```
 
-命令成功输出 JSON 并返回 0；来源、结构、版本或完整性错误输出 `status: error` 并返回 1。缺少 CLI 参数由 argparse 返回 2。查询不到返回 `not_in_sample`，仅表示未收录。必须显式指定 snapshot_id，不推断当前版本。
+命令成功输出 JSON 并返回 0；来源、结构、版本或完整性错误输出 `status: error` 并返回 1。缺少 CLI 参数由 argparse 返回 2。查询不到返回 `not_in_sample`，仅表示未收录。必须显式指定 snapshot_id，不推断当前版本。JSON 快照 ID 和 SQLite 快照 ID 使用相同的 Windows 文件名规则，禁止设备保留名及其带扩展名形式，也禁止末尾的点。
 
 ## 手动导入、赛季重建和历史查询
 
@@ -66,6 +66,8 @@ python -X utf8 scripts/knowledge.py candidates --store knowledge-local --snapsho
 提取要求唯一盟约标题、直接 tbody 的三行结构、正数激活人数、非空完整效果单元格及成员区标题；拒绝缺失、重复、哈希不符、修订矛盾及非法 UTF-8。激活人数校验完整标签字段，只接受无前导零的 ASCII 正整数；小数、指数、正负号、分数或尾随文字均拒绝，不截取数字前缀。效果保留文本和 `<br>` 换行、解码实体、去除 HTML 格式标记及各行边缘空白，不执行公式。仅支持已核验的固定渲染布局；不运行 JavaScript/CSS，也不承诺任意网页的浏览器视觉等价。
 
 先在 store 内临时目录写入并重新校验，再在 Windows 同卷重命名发布；存在目标时拒绝覆盖。失败清理本次临时目录，不影响已发布快照。进程被强制终止可能留下 `.pending-*`，查询不会选择这些目录。这里的原子发布不等同于断电持久性保证。
+
+页面中隐藏的释义不进入盟约效果、所属盟约或特质文本。读取时会拒绝这些文本中仍含隐藏释义的旧快照，应使用同一份来源材料和新的快照 ID 重建。
 
 读取时检查 JSON 重复键、版本、SHA-256，再从归档 HTML 和 manifest 重新提取并逐项比较（包含类型）。因此重新计算校验和也不能使错误字段通过语义校验。完整性校验不是数字签名，不能识别有权替换全部材料的攻击者。省略 `operators` 的 manifest 沿用提取器 `1.0.0` 和原有归档字段，旧 ticket 01 快照保持可读；显式 `operators` 使用额外能力标记 `extractor.capability: operators-1`。读取要求受支持的格式、提取器版本、解析器及能力，并严格校验提取器元数据的字段集合、类型和版本字符串。原构建 Python／依赖版本是历史来源记录，不要求与当前校验环境完全相同：当前环境重解析所得业务数据、来源和其余归档字段必须完全一致，否则拒绝读取。成功查询仍返回原始提取器及环境记录，不改写旧归档，也不把当前校验环境伪装为原构建环境；不支持的版本或能力明确报错。
 

@@ -61,6 +61,13 @@ class AuditSourceLinks(unittest.TestCase):
         complete_audit.audit_source_links(self.db, self.season, self.soup,
                                          self.ops, self.forms, self.traits)
 
+    def test_visible_trait_cell_excludes_hidden_annotations(self):
+        cell = BeautifulSoup(
+            '<td>Visible <span style="visibility: hidden !important"><b>hidden note</b></span>trait</td>',
+            'html.parser').td
+        self.assertEqual(complete_audit.visible_copy(cell).get_text(), 'Visible trait')
+        self.assertEqual(cell.get_text(), 'Visible hidden notetrait')
+
     def test_source_derived_links_include_identity_names_and_template_forms(self):
         self.verify()
 
