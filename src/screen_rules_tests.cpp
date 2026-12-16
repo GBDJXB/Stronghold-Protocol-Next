@@ -155,6 +155,10 @@ void run_screen_rules_tests() {
         set(settlement,TextAnchor::SettlementTitle,"模拟中断",.95);
         check_text(reason_name(classification<OutOfGame>(classify(settlement),"Interrupted settlement was not classified").screen),
             "match_settlement_interrupted","Interrupted settlement reason changed");
+        auto banner=settlement;
+        set(banner,TextAnchor::ResultOverlay,"作战结束",.95);
+        expect_rejected(banner,RejectReason::ResultOverlay,
+            "unsupported_result_overlay","A round result banner ended the match");
         set(settlement,TextAnchor::SettlementTitle,"模拟中断",.949);
         expect_rejected(settlement,RejectReason::InsufficientSupportedText,
             "insufficient_supported_text","A settlement title that is fading in was accepted");
@@ -438,13 +442,13 @@ void run_screen_rules_tests() {
             text_evidence("entry_objectives",combat.text_at(TextAnchor::EntryObjectives)),
             text_evidence("main_terminal",combat.text_at(TextAnchor::MainTerminal)),
             text_evidence("main_team",combat.text_at(TextAnchor::MainTeam)),
-            text_evidence("settlement_title",combat.text_at(TextAnchor::SettlementTitle)),
-            text_evidence("settlement_level",combat.text_at(TextAnchor::SettlementLevel)),
             text_evidence("information_leader",combat.text_at(TextAnchor::InformationLeader)),
             text_evidence("information_training_first",combat.text_at(TextAnchor::InformationTrainingFirst)),
             text_evidence("information_training_second",combat.text_at(TextAnchor::InformationTrainingSecond)),
             text_evidence("result_overlay",combat.text_at(TextAnchor::ResultOverlay)),
             text_evidence("result_subtitle",combat.text_at(TextAnchor::ResultSubtitle)),
+            text_evidence("settlement_title",combat.text_at(TextAnchor::SettlementTitle)),
+            text_evidence("settlement_level",combat.text_at(TextAnchor::SettlementLevel)),
             text_evidence("selected_attack_range",combat.text_at(TextAnchor::SelectedAttackRange)),
             text_evidence("tooltip_protection",combat.text_at(TextAnchor::TooltipProtection)),
             text_evidence("round_label",combat.text_at(TextAnchor::RoundLabel)),
@@ -491,13 +495,13 @@ void run_screen_rules_tests() {
             text_evidence("entry_objectives",rest.text_at(TextAnchor::EntryObjectives)),
             text_evidence("main_terminal",rest.text_at(TextAnchor::MainTerminal)),
             text_evidence("main_team",rest.text_at(TextAnchor::MainTeam)),
-            text_evidence("settlement_title",rest.text_at(TextAnchor::SettlementTitle)),
-            text_evidence("settlement_level",rest.text_at(TextAnchor::SettlementLevel)),
             text_evidence("information_leader",rest.text_at(TextAnchor::InformationLeader)),
             text_evidence("information_training_first",rest.text_at(TextAnchor::InformationTrainingFirst)),
             text_evidence("information_training_second",rest.text_at(TextAnchor::InformationTrainingSecond)),
             text_evidence("result_overlay",rest.text_at(TextAnchor::ResultOverlay)),
             text_evidence("result_subtitle",rest.text_at(TextAnchor::ResultSubtitle)),
+            text_evidence("settlement_title",rest.text_at(TextAnchor::SettlementTitle)),
+            text_evidence("settlement_level",rest.text_at(TextAnchor::SettlementLevel)),
             text_evidence("selected_attack_range",rest.text_at(TextAnchor::SelectedAttackRange)),
             text_evidence("tooltip_protection",rest.text_at(TextAnchor::TooltipProtection)),
             text_evidence("round_label",rest.text_at(TextAnchor::RoundLabel)),

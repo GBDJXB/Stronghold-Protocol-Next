@@ -174,6 +174,17 @@ void settlement_boundary() {
     replay.add(ordinary(21, 5, 3, Stage::Rest));
     expect(replay.state.match == match + 1 && replay.state.round.value == 5 && replay.state.funds.value == 3,
            "The next match must confirm its own values and count once.");
+
+    // Round 5 funds were read but still withheld when the match ended.
+    Session withheld;
+    withheld.add(ordinary(1, 4));
+    withheld.add(ordinary(2, 4, 6));
+    withheld.add(ordinary(3, 5, 9));
+    withheld.add(settlement(10, MatchResult::Completed));
+    withheld.add(ordinary(20, 5));
+    withheld.add(ordinary(21, 5));
+    expect(withheld.state.round.value == 5 && !withheld.state.funds.value,
+           "Funds withheld from the ended match must not appear in the next one.");
 }
 
 void countdown() {
