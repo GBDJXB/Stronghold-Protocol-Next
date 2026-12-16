@@ -13,7 +13,7 @@ enum class RejectReason {
 };
 
 struct OutOfGame { OutOfGameScreen screen; };
-struct OrdinaryRest { bool shop_expanded; };
+struct OrdinaryRest {};
 struct OrdinaryCombat {};
 struct Special {
     SpecialView view;
@@ -29,7 +29,7 @@ ClassifiedScreen classify(const ScreenObservations& observations);
 enum class Stage { Rest, Combat, Waiting };
 enum class FieldReason {
     ScreenNotSupported, StableRestPhaseText, NoSupportedVisibleTimer,
-    ShopCollapsed, UnreadableFunds, FundsIconNotSupported, FundsGlyphOutsideInterior,
+    UnreadableFunds, FundsIconNotSupported, FundsGlyphOutsideInterior,
     StableRestFundsText, UnreadableEnemyProgress, UnfinishedEnemyProgressAnchors,
     CompletedEnemyProgressWithoutPhaseAnchor, FinishedWaitingText, UnreadableTvTimer,
     RectifiedTvSecondsText, RoundBoxDigits, UnreadableRound, CountdownDigits, UnreadableCountdown
@@ -47,8 +47,8 @@ struct ParsedFields {
     Field<int> remaining_time, round, funds;
     std::vector<std::string> evidence;
 };
-ParsedFields parse_fields(OrdinaryRest layout, const ScreenObservations& observations);
-ParsedFields parse_fields(OrdinaryCombat layout, const ScreenObservations& observations);
+ParsedFields parse_fields(OrdinaryRest screen, const ScreenObservations& observations);
+ParsedFields parse_fields(OrdinaryCombat screen, const ScreenObservations& observations);
 
 const char* name(ScreenCategory category);
 const char* name(SpecialView view);

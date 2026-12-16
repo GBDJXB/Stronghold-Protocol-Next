@@ -29,6 +29,8 @@ Field<int> parse_round(const ScreenObservations& observations,std::vector<std::s
     return field;
 }
 
+constexpr int funds_icon_min_pixels=200;
+
 bool visible_combat_structure(const CombatStructureCounts& counts,std::vector<std::string>& evidence) {
     evidence.push_back("combat_structure_return_red="+std::to_string(counts.return_red)+
         ";counter_white="+std::to_string(counts.counter_white)+";view_ring="+std::to_string(counts.view_ring)+
@@ -79,7 +81,7 @@ const char* reason_name(RejectReason reason) {
 const char* reason_name(FieldReason reason) {
     static constexpr const char* names[]{
         "screen_not_supported","stable_rest_phase_text","no_supported_visible_timer",
-        "shop_collapsed","unreadable_funds","funds_icon_not_supported","funds_glyph_outside_interior",
+        "unreadable_funds","funds_icon_not_supported","funds_glyph_outside_interior",
         "stable_rest_funds_text","unreadable_enemy_progress","unfinished_enemy_progress_anchors",
         "completed_enemy_progress_without_phase_anchor","finished_waiting_text","unreadable_tv_timer",
         "rectified_tv_seconds_text","round_box_digits","unreadable_round","countdown_digits","unreadable_countdown"
@@ -176,7 +178,7 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     if(round.text=="回合" && round.confidence>=.95 && rest.text=="休息一下" && rest.confidence>=.95 &&
        ready.text=="准备就绪" && ready.confidence>=.95 && close.confidence>=.95 &&
        ((refresh.text=="刷新" && refresh.confidence>=.95 && close.text=="收起") || close.text=="展开"))
-        return finish(OrdinaryRest{close.text=="收起"});
+        return finish(OrdinaryRest{});
 
     const auto& escape=read(TextAnchor::CombatEscapeControl);
     const auto& view_control=read(TextAnchor::CombatViewControl);
@@ -191,6 +193,14 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     if(flare.bloom>=50 || flare.max_bright_row>=40 || chevrons || animated_pill ||
        (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos))
         return finish(Rejected{RejectReason::CombatTransitionAnimation});
+    // The shop buttons are absent while the shop is collapsed and faint while it opens.
+    // The funds pill stays, and the round banner and the enemy preview cover the playfield.
+    if(round.text=="回合" && round.confidence>=.95 && rest.text=="休息一下" && rest.confidence>=.95) {
+        const int icon=observations.funds_layout.yellow_icon_pixels;
+        const int regions=observations.combat_structure.visible_regions;
+        evidence.push_back("rest_funds_icon_pixels="+std::to_string(icon)+";visible_playfield_regions="+std::to_string(regions));
+        if(icon>=funds_icon_min_pixels && regions==6) return finish(OrdinaryRest{});
+    }
     if(round.text=="回合" && round.confidence>=.95 &&
        escape.text=="ESC" && escape.confidence>=.95 && view_control.text=="查看" && view_control.confidence>=.95 &&
        visible_combat_structure(observations.combat_structure,evidence))
@@ -198,22 +208,17 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     return finish(Rejected{RejectReason::InsufficientSupportedText});
 }
 
-ParsedFields parse_fields(OrdinaryRest layout,const ScreenObservations& observations) {
+ParsedFields parse_fields(OrdinaryRest,const ScreenObservations& observations) {
     ParsedFields fields;
     fields.round=parse_round(observations,fields.evidence);
     fields.stage={Recognized<Stage>{Stage::Rest},FieldReason::StableRestPhaseText,
         observations.text_at(TextAnchor::RestPhase),observations.general_model};
     fields.remaining_time.reason=FieldReason::NoSupportedVisibleTimer;
-    if(!layout.shop_expanded) {
-        fields.funds.reason=FieldReason::ShopCollapsed;
-        return fields;
-    }
-
     const auto& funds=append_text_evidence(fields.evidence,"funds",observations.funds_digits);
     const auto& layout_counts=observations.funds_layout;
     fields.evidence.push_back("funds_yellow_icon_pixels="+std::to_string(layout_counts.yellow_icon_pixels));
     fields.funds={Unknown{},FieldReason::UnreadableFunds,funds,observations.character_model};
-    if(layout_counts.yellow_icon_pixels<200) fields.funds.reason=FieldReason::FundsIconNotSupported;
+    if(layout_counts.yellow_icon_pixels<funds_icon_min_pixels) fields.funds.reason=FieldReason::FundsIconNotSupported;
     else if(layout_counts.outside_glyph) fields.funds.reason=FieldReason::FundsGlyphOutsideInterior;
     else if(funds.confidence>=.95 && funds.text.size()==layout_counts.glyph_runs &&
             std::regex_match(funds.text,std::regex("[0-9]{1,2}"))) {

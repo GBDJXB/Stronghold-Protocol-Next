@@ -67,6 +67,7 @@
 
 以下边界需要明确：
 
+- 商店折叠、商店按钮正在淡入时的休整都是普通休整。商店按钮文字齐全时直接接受；否则在过渡检查之后，要求「回合」「休息一下」、可见的资金框图标（至少 200 个黄色像素），以及战场六个采样区都没有被遮挡。回合开始横幅和出怪预览会挡住采样区或资金框，因此仍返回 `unknown`。离开休整的画面由右上角箭头拒识。
 - 作战开始和结束的过渡帧返回 `unknown/unsupported_combat_transition_animation`。普通战斗判定前检查顶部闪光、「开始作战」文字，以及默认皮肤右上角倒计时区的绿色 `>>>`。箭头判定要求三道箭头各有至少 40 个像素通过颜色与间隙对比检查，并且倒计时数字未达到可见阈值。规则在 `combat_phase_animation` 证据之后记录 `transition_chevron_pixels`，取三道箭头命中数的最小值。顶部状态框另有一条检查：开战动画只画彩色图案和文字，战斗计数则用白色写总数。彩色像素至少 300、白色像素少于 80，并且文字不是「休息一下」时按过渡拒识，证据为 `phase_pill_white` 和 `colored`。状态框读不出数字但没有彩色动画时，不因此拒识。休整先于这组过渡规则判定。
 - 作战结束结果浮层返回 `unknown/unsupported_result_overlay`（2026-12-07 用户决定）。它是短暂过渡，「完美作战」只表示没有敌人漏过，而目标生命变化已提供同一决策信息，因此不属于特殊视角。
 - 盟约详情浮层返回 `special_in_game/covenant_overlay`，原因为 `covenant_panel_activation`。观测层在缩放后的画面中定位深色横栏和左上角的圆形盟约图标，再读取同一标题区的激活条。标题区可通过激活进度、激活提示或阶段字样确认。休整样本 I120 和战斗样本 S220 均适用。盟约层数是此视角的独立字段，定义见下文「盟约层数」，当前实现只分类。
@@ -99,7 +100,7 @@
 | --- | --- | --- | --- |
 | `remaining_time` | `combat`、`waiting` | 右上角显示的剩余秒数：默认皮肤为绿色倒计时，开发存档的皮肤 mod 为电视面板 | 休整阶段为 unknown，原因为 `no_supported_visible_timer`，不填 0 |
 | `round` | 所有阶段 | 「回合」右侧方框中的回合数，1–30 | 框被遮挡或读不出时为 unknown，原因为 `unreadable_round` |
-| `funds` | `rest` | 商店展开时黄色图标旁的资金。白色 C 是部署费用，不是资金 | 商店折叠时为 unknown，原因为 `shop_collapsed` |
+| `funds` | `rest` | 右下角资金框中黄色图标旁的数字，商店展开或折叠时位置相同。白色 C 是部署费用，不是资金 | 资金框被遮挡或数字读不出时为 unknown，原因说明哪项检查没有通过 |
 | `covenant_layers` | 所有阶段 | 顶部 HUD 每个盟约图标下方的层数（2026-12-04 用户确认是层数），按盟约分别记录。值的定义见下文「盟约层数」 | 尚未实现。图标被遮挡或数字读不出时，该盟约的层数为 unknown |
 
 每个字段的状态是 `recognized` 或 `unknown`。`recognized` 必须有值，`unknown` 必须没有值并附带原因。规格中提到的「待核验」状态目前没有实现，需要时再加。
@@ -155,7 +156,7 @@
 草图的分层接口已实现。实际接口与原草图有以下差异：
 
 - `observe` 接收 `ReferenceView` 和 `OcrModels&`。通用文字读数 `TextObservation` 存入按 `TextAnchor` 索引的定长数组，资金和计时读数直接存为 `TextObservation`。`TransitionFlareCounts` 记录过渡闪光计数，`ModelIdentity` 记录模型和字典的 SHA-256。
-- `classify` 返回包含 `Classification` 和证据的 `ClassifiedScreen`。`OutOfGame` 持有 `OutOfGameScreen` 枚举，普通布局分为含 `shop_expanded` 的 `OrdinaryRest` 和 `OrdinaryCombat`。`Special` 直接持有 `SpecialView`。
+- `classify` 返回包含 `Classification` 和证据的 `ClassifiedScreen`。`OutOfGame` 持有 `OutOfGameScreen` 枚举，普通布局分为 `OrdinaryRest` 和 `OrdinaryCombat`。`Special` 直接持有 `SpecialView`。
 - `parse_fields` 对 `OrdinaryRest` 和 `OrdinaryCombat` 分别重载，返回含字段和证据的 `ParsedFields`。`Field<T>` 持有结果 `variant`、原因、文字读数和模型标识。回合、剩余时间和资金使用 `Field<int>`。两个浮层的专用字段尚未实现。
 
 2026-12-06 对 163 个 arkocr 帧串行执行 `analyze-archive --frame`，每帧启动一个进程，两轮交错运行。旧实现平均 503 ms，拟合耗时约为 `212 ms + 11.3 ms × OCR 读取次数`。分层后平均 637 ms，每帧读取全部 29 个通用文字区域和 2 个字符模型区域，因此每个单帧进程都会加载字符模型。常驻进程复用同一 `OcrModels` 时，每种模型只加载一次。据读取次数推断，稳态下每个典型帧多 2–3 次读取，稳态耗时尚未实测。

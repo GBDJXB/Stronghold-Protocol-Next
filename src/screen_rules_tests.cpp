@@ -205,9 +205,7 @@ void run_screen_rules_tests() {
         set(collapsed,TextAnchor::RestPhase,"休息一下",.95);
         set(collapsed,TextAnchor::Ready,"准备就绪",.95);
         set(collapsed,TextAnchor::ShopClose,"展开",.95);
-        const auto collapsed_screen=classify(collapsed);
-        const auto& collapsed_rest=classification<OrdinaryRest>(collapsed_screen,"Collapsed rest was not classified");
-        check(!collapsed_rest.shop_expanded,"Collapsed shop became expanded");
+        classification<OrdinaryRest>(classify(collapsed),"Collapsed rest was not classified");
         check_text(reason_name(OrdinaryReason::RestAnchors),"stable_rest_text_anchors","Rest reason changed");
 
         auto expanded=blank_observations();
@@ -216,9 +214,26 @@ void run_screen_rules_tests() {
         set(expanded,TextAnchor::Ready,"准备就绪",.95);
         set(expanded,TextAnchor::Refresh,"刷新",.95);
         set(expanded,TextAnchor::ShopClose,"收起",.95);
-        const auto expanded_screen=classify(expanded);
-        const auto& expanded_rest=classification<OrdinaryRest>(expanded_screen,"Expanded rest was not classified");
-        check(expanded_rest.shop_expanded,"Expanded shop became collapsed");
+        classification<OrdinaryRest>(classify(expanded),"Expanded rest was not classified");
+
+        auto bare=blank_observations();
+        set(bare,TextAnchor::RoundLabel,"回合",.95);
+        set(bare,TextAnchor::RestPhase,"休息一下",.95);
+        bare.funds_layout.yellow_icon_pixels=200;
+        bare.combat_structure.visible_regions=6;
+        classification<OrdinaryRest>(classify(bare),"Rest without readable shop buttons was not classified");
+        auto covered=bare;
+        covered.combat_structure.visible_regions=5;
+        expect_rejected(covered,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A banner over the playfield passed as ordinary rest");
+        auto no_pill=bare;
+        no_pill.funds_layout.yellow_icon_pixels=199;
+        expect_rejected(no_pill,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","Rest text without the funds pill passed as ordinary rest");
+        auto leaving=bare;
+        leaving.transition_chevron_pixels=40;
+        expect_rejected(leaving,RejectReason::CombatTransitionAnimation,
+            "unsupported_combat_transition_animation","The exit from rest passed as ordinary rest");
 
         auto combat=blank_observations();
         set(combat,TextAnchor::RoundLabel,"回合",.95);
@@ -386,7 +401,7 @@ void run_screen_rules_tests() {
         rest.funds_layout={200,false,1};
         const auto rest_screen=classify(rest);
         classification<OrdinaryRest>(rest_screen,"Rest evidence fixture changed");
-        const auto rest_fields=parse_fields(OrdinaryRest{true},rest);
+        const auto rest_fields=parse_fields(OrdinaryRest{},rest);
         auto rest_evidence=rest_screen.evidence;
         rest_evidence.insert(rest_evidence.end(),rest_fields.evidence.begin(),rest_fields.evidence.end());
         const std::vector<std::string> expected_rest_evidence{
@@ -422,7 +437,7 @@ void run_screen_rules_tests() {
         auto observations=blank_observations();
         observations.character_model={"round_model","round_dictionary"};
         observations.round_digits={"1",.95};
-        const auto rest=parse_fields(OrdinaryRest{false},observations);
+        const auto rest=parse_fields(OrdinaryRest{},observations);
         check_equal(expect_recognized(rest.round,FieldReason::RoundBoxDigits,
             "round_box_digits","Readable rest round was not recognized"),1,"Rest round value changed");
         check_equal(rest.round.reading.confidence,.95,"Round confidence changed");
@@ -439,7 +454,7 @@ void run_screen_rules_tests() {
                                       TextObservation{"0",.99},TextObservation{"31",.99},
                                       TextObservation{"1",.94}}) {
             observations.round_digits=unreadable;
-            expect_unknown(parse_fields(OrdinaryRest{true},observations).round,
+            expect_unknown(parse_fields(OrdinaryRest{},observations).round,
                 FieldReason::UnreadableRound,"unreadable_round","Invalid rest round was recognized");
             expect_unknown(parse_fields(OrdinaryCombat{},observations).round,
                 FieldReason::UnreadableRound,"unreadable_round","Invalid combat round was recognized");
@@ -448,25 +463,13 @@ void run_screen_rules_tests() {
     }
 
     {
-        auto collapsed=blank_observations();
-        set(collapsed,TextAnchor::RestPhase,"休息一下",.99);
-        set(collapsed,TextAnchor::WaitingPhase,"unused",.99);
-        collapsed.funds_digits={"7",.99};
-        collapsed.funds_layout={200,false,1};
-        const auto collapsed_fields=parse_fields(OrdinaryRest{false},collapsed);
-        expect_rest_context(collapsed_fields);
-        expect_unknown(collapsed_fields.funds,FieldReason::ShopCollapsed,
-            "shop_collapsed","Collapsed shop funds status changed");
-        check_equal(collapsed_fields.evidence,std::vector<std::string>{text_evidence("round",collapsed.round_digits)},
-            "Collapsed shop field evidence changed");
-
         auto expanded=blank_observations();
         set(expanded,TextAnchor::RestPhase,"休息一下",.99);
 
         auto missing_icon=expanded;
         missing_icon.funds_digits={"7",.99};
         missing_icon.funds_layout={199,false,1};
-        const auto missing_icon_fields=parse_fields(OrdinaryRest{true},missing_icon);
+        const auto missing_icon_fields=parse_fields(OrdinaryRest{},missing_icon);
         expect_rest_context(missing_icon_fields);
         expect_unknown(missing_icon_fields.funds,FieldReason::FundsIconNotSupported,
             "funds_icon_not_supported","Funds icon threshold changed");
@@ -474,7 +477,7 @@ void run_screen_rules_tests() {
         auto outside_glyph=expanded;
         outside_glyph.funds_digits={"7",.99};
         outside_glyph.funds_layout={200,true,1};
-        const auto outside_glyph_fields=parse_fields(OrdinaryRest{true},outside_glyph);
+        const auto outside_glyph_fields=parse_fields(OrdinaryRest{},outside_glyph);
         expect_rest_context(outside_glyph_fields);
         expect_unknown(outside_glyph_fields.funds,FieldReason::FundsGlyphOutsideInterior,
             "funds_glyph_outside_interior","Funds extent guard changed");
@@ -482,7 +485,7 @@ void run_screen_rules_tests() {
         auto two_digits=expanded;
         two_digits.funds_digits={"12",.95};
         two_digits.funds_layout={200,false,2};
-        const auto two_digit_fields=parse_fields(OrdinaryRest{true},two_digits);
+        const auto two_digit_fields=parse_fields(OrdinaryRest{},two_digits);
         expect_rest_context(two_digit_fields);
         const auto two_digit_funds=expect_recognized(two_digit_fields.funds,FieldReason::StableRestFundsText,
             "stable_rest_funds_text","Two-digit funds were not recognized");
@@ -491,23 +494,23 @@ void run_screen_rules_tests() {
         auto three_digits=expanded;
         three_digits.funds_digits={"123",.99};
         three_digits.funds_layout={200,false,3};
-        expect_unknown(parse_fields(OrdinaryRest{true},three_digits).funds,FieldReason::UnreadableFunds,
+        expect_unknown(parse_fields(OrdinaryRest{},three_digits).funds,FieldReason::UnreadableFunds,
             "unreadable_funds","Three-digit funds were accepted");
 
         auto low_confidence=two_digits;
         low_confidence.funds_digits.confidence=.949;
-        expect_unknown(parse_fields(OrdinaryRest{true},low_confidence).funds,FieldReason::UnreadableFunds,
+        expect_unknown(parse_fields(OrdinaryRest{},low_confidence).funds,FieldReason::UnreadableFunds,
             "unreadable_funds","Low-confidence funds were accepted");
 
         auto partial_read=two_digits;
         partial_read.funds_digits={"1",.99};
-        expect_unknown(parse_fields(OrdinaryRest{true},partial_read).funds,FieldReason::UnreadableFunds,
+        expect_unknown(parse_fields(OrdinaryRest{},partial_read).funds,FieldReason::UnreadableFunds,
             "unreadable_funds","Funds with a missing OCR glyph were accepted");
 
         auto single_digit=expanded;
         single_digit.funds_digits={"7",.99};
         single_digit.funds_layout={200,false,1};
-        const auto single_digit_fields=parse_fields(OrdinaryRest{true},single_digit);
+        const auto single_digit_fields=parse_fields(OrdinaryRest{},single_digit);
         expect_rest_context(single_digit_fields);
         const auto funds=expect_recognized(single_digit_fields.funds,FieldReason::StableRestFundsText,
             "stable_rest_funds_text","Single-digit funds were not recognized");
@@ -602,7 +605,7 @@ void run_screen_rules_tests() {
 
         countdown.countdown_glyph_runs=2;
         countdown.countdown_digits={"42",.99};
-        const auto rest_timer_fields=parse_fields(OrdinaryRest{false},countdown);
+        const auto rest_timer_fields=parse_fields(OrdinaryRest{},countdown);
         expect_unknown(rest_timer_fields.remaining_time,FieldReason::NoSupportedVisibleTimer,
             "no_supported_visible_timer","Rest accepted the countdown");
 
