@@ -31,6 +31,12 @@ Field<int> parse_round(const ScreenObservations& observations,std::vector<std::s
 
 constexpr int funds_icon_min_pixels=200;
 
+bool readable_funds(const ScreenObservations& observations) {
+    const auto& amount=observations.funds_digits;
+    return amount.confidence>=.95 && amount.text.size()==observations.funds_layout.glyph_runs &&
+        std::regex_match(amount.text,std::regex("[0-9]{1,2}"));
+}
+
 bool visible_combat_structure(const CombatStructureCounts& counts,std::vector<std::string>& evidence) {
     evidence.push_back("combat_structure_return_red="+std::to_string(counts.return_red)+
         ";counter_white="+std::to_string(counts.counter_white)+";view_ring="+std::to_string(counts.view_ring)+
@@ -217,7 +223,7 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
             ";outside_glyph="+(funds.outside_glyph ? "true" : "false")+
             ";glyph_runs="+std::to_string(funds.glyph_runs)+";visible_playfield_regions="+std::to_string(regions));
         // A sand map matches the icon color but spills over the pill; a dragged operator dims the pill.
-        if(funds.yellow_icon_pixels>=550 && !funds.outside_glyph && funds.glyph_runs>0 && regions==6) return finish(OrdinaryRest{});
+        if(funds.yellow_icon_pixels>=550 && !funds.outside_glyph && readable_funds(observations) && regions==6) return finish(OrdinaryRest{});
     }
     if(round_visible && combat_controls &&
        visible_combat_structure(observations.combat_structure,evidence))
@@ -237,8 +243,7 @@ ParsedFields parse_fields(OrdinaryRest,const ScreenObservations& observations) {
     fields.funds={Unknown{},FieldReason::UnreadableFunds,funds,observations.character_model};
     if(layout_counts.yellow_icon_pixels<funds_icon_min_pixels) fields.funds.reason=FieldReason::FundsIconNotSupported;
     else if(layout_counts.outside_glyph) fields.funds.reason=FieldReason::FundsGlyphOutsideInterior;
-    else if(funds.confidence>=.95 && funds.text.size()==layout_counts.glyph_runs &&
-            std::regex_match(funds.text,std::regex("[0-9]{1,2}"))) {
+    else if(readable_funds(observations)) {
         fields.funds.result=Recognized<int>{std::stoi(funds.text)};
         fields.funds.reason=FieldReason::StableRestFundsText;
     }

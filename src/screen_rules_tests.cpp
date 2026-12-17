@@ -227,6 +227,7 @@ void run_screen_rules_tests() {
         set(bare,TextAnchor::RoundLabel,"回合",.95);
         set(bare,TextAnchor::RestPhase,"休息一下",.95);
         bare.funds_layout={550,false,1};
+        bare.funds_digits={"8",.95};
         bare.combat_structure.visible_regions=6;
         classification<OrdinaryRest>(classify(bare),"Rest without readable shop buttons was not classified");
         auto covered=bare;
@@ -241,6 +242,10 @@ void run_screen_rules_tests() {
         no_amount.funds_layout.glyph_runs=0;
         expect_rejected(no_amount,RejectReason::InsufficientSupportedText,
             "insufficient_supported_text","A funds pill without an amount passed as ordinary rest");
+        auto speck=bare;
+        speck.funds_digits={"",0};
+        expect_rejected(speck,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A funds pill with an unreadable amount passed as ordinary rest");
         auto sand=bare;
         sand.funds_layout.outside_glyph=true;
         expect_rejected(sand,RejectReason::InsufficientSupportedText,
