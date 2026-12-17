@@ -61,7 +61,8 @@ const char* name(Stage stage) {
 }
 const char* reason_name(OutOfGameScreen screen) {
     static constexpr const char* names[]{
-        "difficulty_selection_text","protocol_entry_text_anchors","main_menu_text_anchors"
+        "difficulty_selection_text","protocol_entry_text_anchors","main_menu_text_anchors",
+        "match_settlement_completed","match_settlement_interrupted"
     };
     return enum_name(screen,names);
 }
@@ -144,6 +145,13 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     if((result_title.confidence>=.8 && result_title.text.find("作战结束")!=std::string::npos) ||
        (result_subtitle.confidence>=.8 && result_subtitle.text.find("完美作战")!=std::string::npos))
         return finish(Rejected{RejectReason::ResultOverlay});
+    // Ends the match in state synthesis, so every in-game banner is ruled out first.
+    const auto& settlement=read(TextAnchor::SettlementTitle);
+    const auto& level=read(TextAnchor::SettlementLevel);
+    if(settlement.confidence>=.95 && level.confidence>=.9 && level.text.starts_with("规程等级")) {
+        if(settlement.text=="模拟完成") return finish(OutOfGame{OutOfGameScreen::SettlementCompleted});
+        if(settlement.text=="模拟中断") return finish(OutOfGame{OutOfGameScreen::SettlementInterrupted});
+    }
     const auto& attack_range=read(TextAnchor::SelectedAttackRange);
     if(attack_range.text=="攻击范围" && attack_range.confidence>=.95)
         return finish(Rejected{RejectReason::SelectedOperator});

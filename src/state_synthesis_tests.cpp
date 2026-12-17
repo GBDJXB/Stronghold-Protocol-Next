@@ -136,6 +136,57 @@ void match_boundary() {
            "New match readings must publish normally after the boundary.");
 }
 
+void settlement_boundary() {
+    const auto settlement = [](int at, MatchResult result) {
+        FrameObservation frame;
+        frame.record_id = "frame-" + std::to_string(at);
+        frame.session = "test-session";
+        frame.captured_at = seconds(at);
+        frame.screen = {ScreenCategory::OutOfGame, std::nullopt, "settlement"};
+        frame.settlement = result;
+        return frame;
+    };
+    Session replay;
+    replay.add(ordinary(1, 4));
+    replay.add(ordinary(2, 4, 6, Stage::Combat, 20));
+    replay.add(ordinary(3, 4, {}, Stage::Combat, 19));
+    replay.add(ordinary(4, 5, 9));
+    const auto match = replay.state.match;
+    replay.add(settlement(10, MatchResult::Interrupted));
+    expect(replay.state.match == match && replay.state.result.value == MatchResult::Interrupted &&
+           replay.state.result.supported_by == "frame-10" && !replay.state.round.value &&
+           !replay.state.round.candidate && !replay.state.funds.value && !replay.state.stage.value &&
+           !replay.state.combat_end.ends_at, "The settlement page must publish the result and end the match.");
+    const auto version = replay.state.version;
+    replay.add(settlement(11, MatchResult::Interrupted));
+    expect(replay.state.version == version && replay.state.match == match &&
+           replay.state.result.supported_by == "frame-11", "A repeated settlement page must only refresh its evidence.");
+    auto entry = settlement(12, MatchResult::Interrupted);
+    entry.settlement.reset();
+    entry.screen.reason = "entry";
+    replay.add(entry);
+    expect(replay.state.result.value == MatchResult::Interrupted, "Leaving the settlement page must keep the result.");
+
+    replay.add(ordinary(20, 5, 3, Stage::Rest));
+    expect(replay.state.match == match + 1 && !replay.state.result.value && !replay.state.round.value &&
+           replay.state.round.candidate == 5 && replay.state.round.candidate_reads == 1 && !replay.state.funds.value,
+           "The next match must start without readings from the ended one.");
+    replay.add(ordinary(21, 5, 3, Stage::Rest));
+    expect(replay.state.match == match + 1 && replay.state.round.value == 5 && replay.state.funds.value == 3,
+           "The next match must confirm its own values and count once.");
+
+    // Round 5 funds were read but still withheld when the match ended.
+    Session withheld;
+    withheld.add(ordinary(1, 4));
+    withheld.add(ordinary(2, 4, 6));
+    withheld.add(ordinary(3, 5, 9));
+    withheld.add(settlement(10, MatchResult::Completed));
+    withheld.add(ordinary(20, 5));
+    withheld.add(ordinary(21, 5));
+    expect(withheld.state.round.value == 5 && !withheld.state.funds.value,
+           "Funds withheld from the ended match must not appear in the next one.");
+}
+
 void countdown() {
     Session replay;
     replay.add(ordinary(1, 2));
@@ -368,9 +419,17 @@ void admit_record() {
            frame->captured_at == SourceTime{9'007'199'254'740'993} && frame->record_id == record.id &&
            frame->screen == Screen{ScreenCategory::SpecialInGame, SpecialView::CovenantOverlay, "panel"},
            "WGC admission must use the capture directory, exact ticks and typed screen.");
+    expect(!frame->settlement, "Only a settlement page may carry a match result.");
+    record.category = "out_of_game";
+    record.special_view.clear();
+    record.reason = "match_settlement_completed";
+    expect(admit(record).value().settlement == MatchResult::Completed, "A completed settlement must be admitted.");
+    record.reason = "match_settlement_interrupted";
+    expect(admit(record).value().settlement == MatchResult::Interrupted, "An interrupted settlement must be admitted.");
+    record.reason = "protocol_entry_text_anchors";
+    expect(!admit(record).value().settlement, "The protocol entry must not end a match.");
     record.source = PackageFrameSource{"package-test", {}, 1, 0, {}};
     record.category = "ordinary_in_game";
-    record.special_view.clear();
     record.reason = "ordinary";
     record.round.status = "recognized";
     record.round.value = 3;
@@ -403,6 +462,7 @@ void run_state_synthesis_tests() {
     funds_before_round_confirmation();
     abandoned_round_funds();
     match_boundary();
+    settlement_boundary();
     countdown();
     next_round_rest_clears_countdown();
     countdown_jitter();

@@ -89,9 +89,13 @@ bool read_countdown(SynthesisState& state, Countdown& candidate, const FrameObse
 }
 
 auto published_values(const SynthesisState& state) {
-    return std::tuple{state.match, state.round.value, state.funds.value, state.stage.value, state.combat_end.ends_at,
+    return std::tuple{state.match, state.result.value, state.round.value, state.funds.value, state.stage.value, state.combat_end.ends_at,
                       state.view_position.value};
 }
+}
+
+const char* name(MatchResult result) {
+    return result == MatchResult::Completed ? "completed" : "interrupted";
 }
 
 std::optional<FrameObservation> admit(const StateRecord& record) {
@@ -113,6 +117,10 @@ std::optional<FrameObservation> admit(const StateRecord& record) {
     frame.screen.category = parse_enum(record.category, {ScreenCategory::Unknown, ScreenCategory::OutOfGame,
         ScreenCategory::OrdinaryInGame, ScreenCategory::SpecialInGame}).value_or(ScreenCategory::Unknown);
     frame.screen.reason = record.reason;
+    if (frame.screen.category == ScreenCategory::OutOfGame) {
+        if (record.reason == reason_name(OutOfGameScreen::SettlementCompleted)) frame.settlement = MatchResult::Completed;
+        if (record.reason == reason_name(OutOfGameScreen::SettlementInterrupted)) frame.settlement = MatchResult::Interrupted;
+    }
     if (frame.screen.category == ScreenCategory::SpecialInGame) {
         frame.screen.special_view = parse_enum(record.special_view, {SpecialView::CovenantOverlay, SpecialView::RoleSkillOverlay});
     }
@@ -155,8 +163,19 @@ SynthesisState step(SynthesisState state, const FrameObservation& frame, const S
         state.view_candidate.reset();
     }
 
-    // The match_settlement boundary belongs here, before non-ordinary frames bypass field updates.
+    if (frame.settlement) {
+        publish(state.result, *frame.settlement, frame);
+        state.round = {};
+        state.funds = {};
+        state.stage = {};
+        state.combat_end = {};
+        state.round_readings.clear();
+    }
     if (frame.screen.category == ScreenCategory::OrdinaryInGame) {
+        if (state.result.value) {
+            state.result = {};
+            ++state.match;
+        }
         if (confirm_round(state, frame, policy)) {
             ++state.match;
             state.round_readings.clear();
