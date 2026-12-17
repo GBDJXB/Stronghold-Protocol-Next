@@ -120,7 +120,7 @@ void validate_covenant_layers(const std::vector<CovenantLayers>& layers,const Co
         for(const double confidence : {entry.name_confidence,entry.count_confidence})
             if(!std::isfinite(confidence)||confidence<0||confidence>1) invalid("covenant_layers.confidence");
         const bool recognized=entry.reason==CovenantLayersReason::CountDigits;
-        if(recognized!=entry.layers.has_value()||(recognized&&(*entry.layers<0||entry.name.empty()))) invalid("covenant_layers.layers");
+        if(recognized!=entry.layers.has_value()||(recognized&&(*entry.layers<0||*entry.layers>999||std::to_string(*entry.layers)!=entry.count_text||entry.name.empty()))) invalid("covenant_layers.layers");
     }
 }
 void validate(const StateRecord& r) {
@@ -217,7 +217,7 @@ CovenantBarObservation read_covenant_bar(const JsonObject& o) {
     result.rings.partial_right=boolean(rings,"partial_right");
     return result;
 }
-std::vector<CovenantLayers> read_covenant_layers(const JsonObject& o) {
+std::vector<CovenantLayers> read_covenant_layers(const JsonObject& o,const CovenantRingRow& rings) {
     std::vector<CovenantLayers> result;
     if(!o.HasKey(L"covenant_layers")) return result;
     for(auto item:member(o,"covenant_layers",JsonValueType::Array).GetArray()) {
@@ -237,6 +237,8 @@ std::vector<CovenantLayers> read_covenant_layers(const JsonObject& o) {
         layers.reason=*known;
         result.push_back(std::move(layers));
     }
+    // Only a record without the key may have rings and no layers.
+    if(result.size()!=rings.full_centers.size()) invalid("covenant_layers");
     return result;
 }
 StateRecord parse(const std::string& content) {
@@ -280,7 +282,7 @@ StateRecord parse(const std::string& content) {
             double n=number(timer,"value");if(std::trunc(n)!=n||n<0||n>999) invalid("remaining_time.value");r.remaining_time.value=static_cast<int>(n);
         }
         r.covenant_bar=read_covenant_bar(o);
-        r.covenant_layers=read_covenant_layers(o);
+        r.covenant_layers=read_covenant_layers(o,r.covenant_bar.rings);
         for(auto item:member(o,"evidence",JsonValueType::Array).GetArray()) {if(item.ValueType()!=JsonValueType::String) invalid("evidence");r.evidence.push_back(winrt::to_string(item.GetString()));}
         validate(r);return r;
     } catch(const winrt::hresult_error&) {throw Error("state_invalid","Malformed or inconsistent state JSON");}

@@ -542,6 +542,8 @@ int run_recognition_tests() {
         }
         bad_state("\"layers\":264","\"layers\":null","state_invalid");
         bad_state("\"layers\":264","\"layers\":-1","state_invalid");
+        bad_state("\"layers\":264","\"layers\":0","state_invalid");
+        bad_state("\"layers\":264,\"count_text\":\"264\"","\"layers\":1000,\"count_text\":\"1000\"","state_invalid");
         bad_state("\"reason\":\"count_digits\"","\"reason\":\"no_count\"","state_invalid");
         bad_state("\"reason\":\"count_digits\"","\"reason\":\"unsupported\"","state_invalid");
         bad_state("\"covenant_layers\":[{\"center\":570.0710823","\"covenant_layers\":[{\"center\":571","state_invalid");
@@ -551,6 +553,10 @@ int run_recognition_tests() {
             auto content=original_state;
             const auto begin=content.find(",\"covenant_layers\":"), end=content.find(",\"evidence\":");
             if(begin==std::string::npos || end<begin) throw Error("test_failed","Covenant layers fixture missing");
+            auto emptied=content;
+            emptied.replace(begin,end-begin,",\"covenant_layers\":[]");
+            {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<emptied;}
+            state_error("state_invalid",[&]{load_state_record(corrupt);});
             content.erase(begin,end-begin);
             {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<content;}
             const auto legacy=load_state_record(corrupt);

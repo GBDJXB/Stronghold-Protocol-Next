@@ -44,7 +44,7 @@
 | `count_text`、`count_confidence` | 数字的原始读数和置信度 |
 | `reason` | `count_digits`、`unreadable_name`、`no_count`、`temporary_count_not_supported` 或 `unreadable_count` |
 
-`layers` 非空当且仅当 `reason` 为 `count_digits`。名称使用画面分类的通用模型，数字使用与 `round` 相同的字符模型，因此不重复保存模型 SHA256。识别器 v17 之前保存的记录没有该字段，重读时为空数组。
+`layers` 非空当且仅当 `reason` 为 `count_digits`，此时它必须在 0–999 内并与 `count_text` 一致。名称使用画面分类的通用模型，数字使用与 `round` 相同的字符模型，因此不重复保存模型 SHA256。识别器 v17 之前保存的记录没有该字段，重读时为空数组；字段存在时，项数必须等于圆环数。
 
 特殊视角只接受 `covenant_overlay` 和 `role_skill_overlay`。旧的 `information` 和 `result` 返回 `state_invalid`。未知来源类型、字段校验失败或来源关联不一致也返回 `state_invalid`。Schema 1 和 2 返回 `state_version`。
 

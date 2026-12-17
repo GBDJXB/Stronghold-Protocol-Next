@@ -10,11 +10,14 @@ namespace {
 constexpr int count_half_width=27, count_top=149, count_height=21;
 constexpr int name_half_width=48, name_top=173, name_height=27;
 constexpr int max_count=999;
+// Numbers sit within 0.6 px of the ring center; a lost digit moves the middle by 3 px or more.
+constexpr double max_count_offset=1.5;
 
-// Captions are Chinese only. Map texture beside one can read as a letter or digit.
+// Captions are Chinese characters only. Map texture beside one can read as a letter or digit.
 bool readable_name(const TextObservation& name) {
-    return name.confidence>=.95 && !name.text.empty() &&
-        std::none_of(name.text.begin(),name.text.end(),[](char byte) { return static_cast<unsigned char>(byte)<0x80; });
+    if(name.confidence<.95 || name.text.empty()) return false;
+    const auto text=wide(name.text);
+    return std::all_of(text.begin(),text.end(),[](wchar_t character) { return character>=0x4E00 && character<=0x9FFF; });
 }
 }
 
@@ -31,6 +34,9 @@ CovenantCountInk covenant_count_ink(const ReferenceView& view,double center) {
         // Digits are white on an active covenant and light gray otherwise; the gray stroke is darker.
         if(std::min({r,g,b})<140 || std::max({r,g,b})-std::min({r,g,b})>40) continue;
         ++ink.pixels;
+        // Recorded digits have no pixel this warm, so it is a pale orange number.
+        if(r-b>=20) ++ink.orange_pixels;
+        if(y==0 || y==crop.height-1) ink.touches_edge=true;
         std::fill_n(ink.glyphs.rgb.data()+at,3,std::uint8_t{255});
         columns[static_cast<std::size_t>(column)]=true;
     }
@@ -39,7 +45,12 @@ CovenantCountInk covenant_count_ink(const ReferenceView& view,double center) {
         if(column && !previous) ++ink.glyph_runs;
         previous=column;
     }
-    ink.touches_edge=columns.front() || columns.back();
+    if(columns.front() || columns.back()) ink.touches_edge=true;
+    if(ink.pixels>0) {
+        const auto first=std::find(columns.begin(),columns.end(),true)-columns.begin();
+        const auto last=columns.rend()-std::find(columns.rbegin(),columns.rend(),true);
+        ink.offset=x+static_cast<double>(first+last)/2-center;
+    }
     return ink;
 }
 
@@ -57,7 +68,7 @@ CovenantLayers parse_covenant_layers(double center,const TextObservation& name,
         int value=0;
         const auto* end=count.text.data()+count.text.size();
         const auto parsed=std::from_chars(count.text.data(),end,value);
-        if(!ink.touches_edge && count.confidence>=.95 && count.text.size()==ink.glyph_runs &&
+        if(!ink.touches_edge && std::abs(ink.offset)<=max_count_offset && count.confidence>=.95 && count.text.size()==ink.glyph_runs &&
            parsed.ec==std::errc{} && parsed.ptr==end && value>=0 && value<=max_count &&
            std::to_string(value)==count.text) {
             result.layers=value;

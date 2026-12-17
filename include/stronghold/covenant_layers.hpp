@@ -29,9 +29,11 @@ struct CovenantLayers {
 // Number ink below a ring, isolated from the ring stroke by color.
 struct CovenantCountInk {
     Frame glyphs;
-    int pixels = 0, orange_pixels = 0;
+    int pixels = 0;
+    int orange_pixels = 0;  // includes light ink with a warm tint, such as a fading orange number
     std::size_t glyph_runs = 0;
     bool touches_edge = false;
+    double offset = 0;  // ink middle minus ring center, in reference pixels
 };
 CovenantCountInk covenant_count_ink(const ReferenceView& view, double center);
 CovenantLayers parse_covenant_layers(double center, const TextObservation& name,
