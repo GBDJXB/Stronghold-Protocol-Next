@@ -28,9 +28,34 @@ void test_development_fields() {
     struct StageSample { int frame_index; bool completed; };
     constexpr StageSample win_stages[]={{320,true},{86,true},{200,false},{273,false},{451,false}};
     constexpr StageSample loss_stages[]={{160,false}};
+    struct ScreenSample { int frame_index; const char* category; const char* reason; std::optional<int> funds; };
+    constexpr const char* rest="stable_rest_text_anchors";
+    constexpr const char* transition="unsupported_combat_transition_animation";
+    const std::vector<ScreenSample> win_screens{
+        {148,"unknown",transition,{}},{210,"unknown",transition,{}},{492,"unknown",transition,{}},
+        {16,"unknown","insufficient_supported_text",{}},{87,"unknown","unsupported_result_overlay",{}},
+        {123,"unknown",transition,{}},{276,"unknown","insufficient_supported_text",{}},
+        {493,"ordinary_in_game","boss_bar_combat_control_and_playfield_structure",{}},
+        {504,"ordinary_in_game","boss_bar_combat_control_and_playfield_structure",{}},
+        {502,"unknown","unsupported_selected_operator",{}},{505,"unknown","unsupported_result_overlay",{}},
+        {305,"special_in_game","covenant_panel_activation",{}},
+        {118,"ordinary_in_game",rest,3},{228,"ordinary_in_game",rest,11},
+        {456,"ordinary_in_game",rest,11},{485,"ordinary_in_game",rest,0},{471,"ordinary_in_game",rest,{}}};
+    const std::vector<ScreenSample> loss_screens{
+        {31,"unknown",transition,{}},{150,"unknown",transition,{}},{88,"unknown",transition,{}},
+        {85,"ordinary_in_game",rest,6},{149,"ordinary_in_game",rest,8}};
     std::size_t stage_failures=0, stage_checks=0;
     const auto check_package=[&](const fs::path& package,const char* package_label,
-        const auto& countdown_samples,const auto& stage_samples) {
+        const auto& countdown_samples,const auto& stage_samples,const std::vector<ScreenSample>& screen_samples) {
+        for(const auto& sample : screen_samples) {
+            const auto observed=analyze_capture(load_arkocr_frame(package,sample.frame_index),models);
+            if(observed.category!=sample.category || observed.reason!=sample.reason || observed.funds.value!=sample.funds)
+                throw Error("test_failed",std::string("Development screen ")+package_label+" frame "+
+                    std::to_string(sample.frame_index)+" got "+observed.category+"/"+observed.reason+" funds "+
+                    (observed.funds.value ? std::to_string(*observed.funds.value) : "null")+"/"+observed.funds.reason);
+        }
+        std::cout << "recognition: development screens " << package_label << " frames "
+            << screen_samples.size() << '/' << screen_samples.size() << " passed\n";
         for(const auto& [frame_index,seconds] : countdown_samples) {
             const auto observed=analyze_capture(load_arkocr_frame(package,frame_index),models);
             const auto& countdown=observed.remaining_time;
@@ -57,8 +82,8 @@ void test_development_fields() {
                 << '/' << stage.reason << " (raw: " << stage.raw_text << ")\n";
         }
     };
-    if(has_win) check_package(win_package,"win package",win_samples,win_stages);
-    if(has_loss) check_package(loss_package,"loss package",loss_samples,loss_stages);
+    if(has_win) check_package(win_package,"win package",win_samples,win_stages,win_screens);
+    if(has_loss) check_package(loss_package,"loss package",loss_samples,loss_stages,loss_screens);
     std::cout << "recognition: development stage frames "
         << stage_checks-stage_failures << '/' << stage_checks << " passed\n";
     if(stage_failures) throw Error("test_failed","Development stage checks failed");

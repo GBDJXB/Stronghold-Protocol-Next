@@ -29,6 +29,14 @@ Field<int> parse_round(const ScreenObservations& observations,std::vector<std::s
     return field;
 }
 
+constexpr int funds_icon_min_pixels=200;
+
+bool readable_funds(const ScreenObservations& observations) {
+    const auto& amount=observations.funds_digits;
+    return amount.confidence>=.95 && amount.text.size()==observations.funds_layout.glyph_runs &&
+        std::regex_match(amount.text,std::regex("[0-9]{1,2}"));
+}
+
 bool visible_combat_structure(const CombatStructureCounts& counts,std::vector<std::string>& evidence) {
     evidence.push_back("combat_structure_return_red="+std::to_string(counts.return_red)+
         ";counter_white="+std::to_string(counts.counter_white)+";view_ring="+std::to_string(counts.view_ring)+
@@ -63,7 +71,8 @@ const char* reason_name(SpecialView view) {
 }
 const char* reason_name(OrdinaryReason reason) {
     static constexpr const char* names[]{
-        "stable_rest_text_anchors","reviewed_combat_control_and_playfield_structure"
+        "stable_rest_text_anchors","reviewed_combat_control_and_playfield_structure",
+        "boss_bar_combat_control_and_playfield_structure"
     };
     return enum_name(reason,names);
 }
@@ -79,10 +88,10 @@ const char* reason_name(RejectReason reason) {
 const char* reason_name(FieldReason reason) {
     static constexpr const char* names[]{
         "screen_not_supported","stable_rest_phase_text","no_supported_visible_timer",
-        "shop_collapsed","unreadable_funds","funds_icon_not_supported","funds_glyph_outside_interior",
+        "unreadable_funds","funds_icon_not_supported","funds_glyph_outside_interior",
         "stable_rest_funds_text","unreadable_enemy_progress","unfinished_enemy_progress_anchors",
         "completed_enemy_progress_without_phase_anchor","finished_waiting_text","unreadable_tv_timer",
-        "rectified_tv_seconds_text","round_box_digits","unreadable_round","countdown_digits","unreadable_countdown"
+        "rectified_tv_seconds_text","round_box_digits","unreadable_round","round_covered_by_boss_bar","countdown_digits","unreadable_countdown"
     };
     return enum_name(reason,names);
 }
@@ -146,9 +155,12 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     if(!activation.text.empty()) {
         append_text_evidence(evidence,"covenant_activation",activation);
         static const std::regex fraction(R"([0-9]+ */ *[0-9]+)");
-        if(activation.confidence>=.75 &&
-           (activation.text.find("尚未激活")!=std::string::npos ||
-            activation.text.find("阶段")!=std::string::npos || std::regex_search(activation.text,fraction)))
+        // The tier mark after 阶段 lowers the confidence of the whole line. These two
+        // words name the panel by themselves; a bare fraction needs a surer read.
+        const bool panel_word=activation.text.find("尚未激活")!=std::string::npos ||
+            activation.text.find("阶段")!=std::string::npos;
+        if((panel_word && activation.confidence>=.6) ||
+           (activation.confidence>=.75 && std::regex_search(activation.text,fraction)))
             return finish(Special{SpecialView::CovenantOverlay});
     }
     constexpr const char* heading_names[]{"role_skill_heading","role_skill_heading_alternate"};
@@ -173,7 +185,7 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     if(round.text=="回合" && round.confidence>=.95 && rest.text=="休息一下" && rest.confidence>=.95 &&
        ready.text=="准备就绪" && ready.confidence>=.95 && close.confidence>=.95 &&
        ((refresh.text=="刷新" && refresh.confidence>=.95 && close.text=="收起") || close.text=="展开"))
-        return finish(OrdinaryRest{close.text=="收起"});
+        return finish(OrdinaryRest{});
 
     const auto& escape=read(TextAnchor::CombatEscapeControl);
     const auto& view_control=read(TextAnchor::CombatViewControl);
@@ -181,48 +193,72 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& flare=observations.transition_flare;
     evidence.push_back("transition_chevron_pixels="+std::to_string(observations.transition_chevron_pixels));
     const bool chevrons=observations.transition_chevron_pixels>=40 && !observations.countdown_present();
-    if(flare.bloom>=50 || flare.max_bright_row>=40 || chevrons ||
-       (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos))
+    // The rest caption is colored too, but it is not a combat transition.
+    const auto& pill=observations.phase_pill;
+    evidence.push_back("phase_pill_white="+std::to_string(pill.white)+";colored="+std::to_string(pill.colored));
+    const bool animated_pill=pill.colored>=300 && pill.white<80 && rest.text!="休息一下";
+    // Setup steps, reward choices and loading art can match the pixel checks but have no round label.
+    const bool round_hud=round.text.starts_with("回");
+    const bool combat_controls=escape.text=="ESC" && escape.confidence>=.95 &&
+        view_control.text=="查看" && view_control.confidence>=.95;
+    // Checked before the transitions: the bar fills the pill area with red.
+    // It also covers the round box, so a clean round label means the red is something else.
+    const bool round_visible=round.text=="回合" && round.confidence>=.95;
+    if(observations.boss_bar_red_pixels>=150 && !round_visible) {
+        evidence.push_back("boss_bar_red_pixels="+std::to_string(observations.boss_bar_red_pixels));
+        if(!observations.countdown_present()) return finish(Rejected{RejectReason::CombatTransitionAnimation});
+        if(combat_controls && visible_combat_structure(observations.combat_structure,evidence))
+            return finish(BossCombat{});
+        return finish(Rejected{RejectReason::InsufficientSupportedText});
+    }
+    if(round_hud && (flare.bloom>=50 || flare.max_bright_row>=40 || chevrons || animated_pill ||
+       (phase_animation.confidence>=.9 && phase_animation.text.find("开始作战")!=std::string::npos)))
         return finish(Rejected{RejectReason::CombatTransitionAnimation});
-    if(round.text=="回合" && round.confidence>=.95 &&
-       escape.text=="ESC" && escape.confidence>=.95 && view_control.text=="查看" && view_control.confidence>=.95 &&
+    // The shop buttons are absent while the shop is collapsed and faint while it opens.
+    // The funds pill stays, and the round banner and the enemy preview cover the playfield.
+    if(round_visible && rest.text=="休息一下" && rest.confidence>=.95) {
+        const auto& funds=observations.funds_layout;
+        const int regions=observations.combat_structure.visible_regions;
+        evidence.push_back("rest_funds_icon_pixels="+std::to_string(funds.yellow_icon_pixels)+
+            ";outside_glyph="+(funds.outside_glyph ? "true" : "false")+
+            ";glyph_runs="+std::to_string(funds.glyph_runs)+";visible_playfield_regions="+std::to_string(regions));
+        // A sand map matches the icon color but spills over the pill; a dragged operator dims the pill.
+        if(funds.yellow_icon_pixels>=550 && !funds.outside_glyph && readable_funds(observations) && regions==6) return finish(OrdinaryRest{});
+    }
+    if(round_visible && combat_controls &&
        visible_combat_structure(observations.combat_structure,evidence))
         return finish(OrdinaryCombat{});
     return finish(Rejected{RejectReason::InsufficientSupportedText});
 }
 
-ParsedFields parse_fields(OrdinaryRest layout,const ScreenObservations& observations) {
+ParsedFields parse_fields(OrdinaryRest,const ScreenObservations& observations) {
     ParsedFields fields;
     fields.round=parse_round(observations,fields.evidence);
     fields.stage={Recognized<Stage>{Stage::Rest},FieldReason::StableRestPhaseText,
         observations.text_at(TextAnchor::RestPhase),observations.general_model};
     fields.remaining_time.reason=FieldReason::NoSupportedVisibleTimer;
-    if(!layout.shop_expanded) {
-        fields.funds.reason=FieldReason::ShopCollapsed;
-        return fields;
-    }
-
     const auto& funds=append_text_evidence(fields.evidence,"funds",observations.funds_digits);
     const auto& layout_counts=observations.funds_layout;
     fields.evidence.push_back("funds_yellow_icon_pixels="+std::to_string(layout_counts.yellow_icon_pixels));
     fields.funds={Unknown{},FieldReason::UnreadableFunds,funds,observations.character_model};
-    if(layout_counts.yellow_icon_pixels<200) fields.funds.reason=FieldReason::FundsIconNotSupported;
+    if(layout_counts.yellow_icon_pixels<funds_icon_min_pixels) fields.funds.reason=FieldReason::FundsIconNotSupported;
     else if(layout_counts.outside_glyph) fields.funds.reason=FieldReason::FundsGlyphOutsideInterior;
-    else if(funds.confidence>=.95 && funds.text.size()==layout_counts.glyph_runs &&
-            std::regex_match(funds.text,std::regex("[0-9]{1,2}"))) {
+    else if(readable_funds(observations)) {
         fields.funds.result=Recognized<int>{std::stoi(funds.text)};
         fields.funds.reason=FieldReason::StableRestFundsText;
     }
     return fields;
 }
 
-ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations) {
+namespace {
+// Everything below the round box is the same in ordinary and boss combat.
+ParsedFields parse_combat(const ScreenObservations& observations,Field<int> round,
+                          const TextObservation& progress,std::vector<std::string> evidence) {
     ParsedFields fields;
-    fields.round=parse_round(observations,fields.evidence);
+    fields.evidence=std::move(evidence);
+    fields.round=std::move(round);
     const auto& waiting=append_text_evidence(fields.evidence,text_anchor_name(TextAnchor::WaitingPhase),
         observations.text_at(TextAnchor::WaitingPhase));
-    // The same pill shows the phase text in rest and enemy progress in combat.
-    const auto& progress=observations.text_at(TextAnchor::RestPhase);
     fields.stage={Unknown{},FieldReason::UnreadableEnemyProgress,progress,observations.general_model};
     if(std::regex_match(progress.text,std::regex("[0-9]{1,3}/[0-9]{1,3}")) && progress.confidence>=.95) {
         const auto slash=progress.text.find('/');
@@ -253,5 +289,20 @@ ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations)
         fields.remaining_time.reason=FieldReason::RectifiedTvSecondsText;
     }
     return fields;
+}
+}
+
+ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations) {
+    std::vector<std::string> evidence;
+    auto round=parse_round(observations,evidence);
+    // The same pill shows the phase text in rest and enemy progress in combat.
+    return parse_combat(observations,std::move(round),observations.text_at(TextAnchor::RestPhase),std::move(evidence));
+}
+
+ParsedFields parse_fields(BossCombat,const ScreenObservations& observations) {
+    std::vector<std::string> evidence;
+    const auto& progress=append_text_evidence(evidence,text_anchor_name(TextAnchor::BossProgress),
+        observations.text_at(TextAnchor::BossProgress));
+    return parse_combat(observations,{Unknown{},FieldReason::RoundCoveredByBossBar,{},{}},progress,std::move(evidence));
 }
 }

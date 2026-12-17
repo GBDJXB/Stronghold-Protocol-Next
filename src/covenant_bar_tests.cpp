@@ -120,7 +120,7 @@ enum class Label { LeftAligned, RightAligned, Between, Fits, Empty, BetweenOrEmp
 struct LabelRange { char package; int first, last; Label label; };
 constexpr LabelRange labels[]{
     {'B',1,8,Label::LeftAligned},{'C',23,26,Label::LeftAligned},{'D',11,17,Label::LeftAligned},{'D',35,38,Label::LeftAligned},
-    {'E',1,5,Label::LeftAligned},{'E',35,36,Label::LeftAligned},{'F',21,24,Label::LeftAligned},{'F',50,53,Label::LeftAligned},
+    {'E',1,5,Label::LeftAligned},{'E',35,36,Label::LeftAligned},{'F',20,24,Label::LeftAligned},{'F',50,53,Label::LeftAligned},
     {'B',16,23,Label::RightAligned},{'C',1,9,Label::RightAligned},{'D',24,26,Label::RightAligned},{'D',50,54,Label::RightAligned},
     {'E',20,23,Label::RightAligned},{'F',34,38,Label::RightAligned},{'F',28,28,Label::RightAligned},{'F',41,41,Label::RightAligned},
     {'B',9,9,Label::Between},{'D',18,18,Label::Between},
@@ -130,7 +130,7 @@ constexpr LabelRange labels[]{
     {'C',10,10,Label::BetweenOrEmpty},{'D',27,27,Label::BetweenOrEmpty},{'D',39,39,Label::BetweenOrEmpty},
     {'E',6,8,Label::BetweenOrEmpty},{'E',24,27,Label::BetweenOrEmpty},{'F',25,27,Label::BetweenOrEmpty},
     {'F',39,40,Label::BetweenOrEmpty},{'F',42,42,Label::BetweenOrEmpty},
-    {'D',6,7,Label::EmptyScreen},{'F',17,20,Label::EmptyScreen},
+    {'D',6,7,Label::EmptyScreen},{'F',17,19,Label::EmptyScreen},
 };
 const std::map<char,std::wstring> package_ids{
     {'A',L"0dd21601997e"},{'B',L"65800d6cea37"},{'C',L"d5011d7abf66"},
@@ -171,11 +171,12 @@ void test_development_labels() {
     for(const auto& range : labels) for(int index=range.first;index<=range.last;++index) {
         if(range.label==Label::EmptyScreen && !models) { ++skipped; continue; }
         auto frame=load_arkocr_frame(packages.at(range.package),index);
-        const bool ordinary_probe=range.package=='B' && index==1;
+        // F 20 is rest before the shop opens; B 1 is a plain ordinary screen.
+        const bool ordinary_probe=(range.package=='B' && index==1) || (range.package=='F' && index==20);
         CovenantBarObservation observed;
         if(models && (range.label==Label::EmptyScreen || ordinary_probe)) {
             const auto analysis=analyze_capture(std::move(frame),*models);
-            if(ordinary_probe) expect(analysis.category=="ordinary_in_game","Covenant bar B 1 must be an ordinary screen");
+            if(ordinary_probe) expect(analysis.category=="ordinary_in_game",std::string("Covenant bar ")+range.package+' '+std::to_string(index)+" must be an ordinary screen");
             observed=analysis.covenant_bar;
         } else {
             observed=observe_covenant_bar(frame.capture.frame);

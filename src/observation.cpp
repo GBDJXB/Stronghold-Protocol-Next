@@ -120,6 +120,28 @@ TransitionFlareCounts count_transition_flare(const ReferenceView& view) {
     }
     return {bloom,max_bright_row};
 }
+PhasePillCounts count_phase_pill(const ReferenceView& view) {
+    // The top-center pill: the combat count prints its total in white, while the
+    // start-of-combat icons and captions are drawn only in color.
+    const auto pill=view.crop({Anchor::Center,Dock::Top,860,26,200,42});
+    PhasePillCounts counts;
+    for(std::size_t at=0;at<pill.rgb.size();at+=3) {
+        const auto [low,high]=std::minmax({pill.rgb[at],pill.rgb[at+1],pill.rgb[at+2]});
+        if(low>=130 && high-low<=40) ++counts.white;
+        if(high>=150 && high-low>=90) ++counts.colored;
+    }
+    return counts;
+}
+int count_boss_bar_red(const ReferenceView& view) {
+    // The boss bar replaces the round box. Its left end holds a red icon and red digits.
+    const auto crop=view.crop({Anchor::Center,Dock::Top,600,10,110,60});
+    int red=0;
+    for(std::size_t at=0;at<crop.rgb.size();at+=3) {
+        const int r=crop.rgb[at],g=crop.rgb[at+1],b=crop.rgb[at+2];
+        if(r>=170 && g<=110 && b<=90 && r-g>=80) ++red;
+    }
+    return red;
+}
 struct CountdownCounts {
     int green_pixels=0;
     std::size_t glyph_runs=0;
@@ -224,12 +246,14 @@ Frame funds_glyphs(const ReferenceView& view,FundsLayoutCounts& layout) {
     for(int y=amount_region.y;y<amount_region.y+amount.height;++y) {
         // Follow the upper diagonal, vertical tip and lower diagonal of the rim.
         const int rim=std::min({1846,y+939,2762-y});
-        for(int x=amount_region.x;x<amount_region.x+amount.width;++x) {
+        // Beyond the rim is the game map, which can be as bright as the digits.
+        const int end=std::min(amount_region.x+amount.width,rim+6);
+        for(int x=amount_region.x;x<end;++x) {
             const auto offset=(static_cast<size_t>(y-amount_region.y)*amount.width+x-amount_region.x)*3;
             const int r=amount.rgb[offset],g=amount.rgb[offset+1],b=amount.rgb[offset+2];
             if(r<180 || g<160 || b>140 || r-b<70) continue;
 
-            const bool in_rim_band=x<=rim+5 && (x>=rim-8 || y<top || y>=bottom);
+            const bool in_rim_band=x>=rim-8 || y<top || y>=bottom;
             if(in_rim_band) continue;
             if(x<=left || x>=right-1 || y<=top || y>=bottom-1 || x==rim-9) {
                 layout.outside_glyph=true;
@@ -343,7 +367,7 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"information_leader",{Anchor::Right,Dock::Top,1522,485,232,42}},
     {"information_training_first",{Anchor::Right,Dock::Top,1488,671,283,39}},
     {"information_training_second",{Anchor::Right,Dock::Top,1488,747,283,39}},
-    {"result_overlay",{Anchor::Center,Dock::Middle,1025,548,244,65}},
+    {"result_overlay",{Anchor::Center,Dock::Middle,905,545,364,68}},
     {"result_subtitle",{Anchor::Center,Dock::Middle,1034,616,164,43}},
     {"selected_attack_range",{Anchor::Left,Dock::Middle,190,503,96,31}},
     {"tooltip_protection",{Anchor::Center,Dock::Top,1478,200,119,36}},
@@ -356,6 +380,7 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"combat_view_control",{Anchor::Right,Dock::Bottom,1702,928,69,35}},
     {"combat_phase_animation",{Anchor::Center,Dock::Top,936,27,112,40}},
     {"waiting_phase",{Anchor::Center,Dock::Bottom,817,1109,378,42}},
+    {"boss_progress",{Anchor::Center,Dock::Top,690,28,94,44}},
 });
 static_assert(text_regions.size()==static_cast<std::size_t>(TextAnchor::Count));
 }
@@ -375,6 +400,8 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     result.role_skill_headings=read_role_skill_headings(view,general);
     result.combat_structure=count_combat_structure(view);
     result.transition_flare=count_transition_flare(view);
+    result.phase_pill=count_phase_pill(view);
+    result.boss_bar_red_pixels=count_boss_bar_red(view);
     result.transition_chevron_pixels=count_transition_chevron_pixels(view);
 
     auto& characters=models.characters();

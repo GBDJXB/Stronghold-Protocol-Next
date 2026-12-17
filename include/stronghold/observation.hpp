@@ -27,7 +27,7 @@ enum class TextAnchor {
     ResultOverlay, ResultSubtitle, SelectedAttackRange, TooltipProtection,
     RoundLabel, RestPhase, Ready, Refresh,
     ShopClose, CombatEscapeControl, CombatViewControl, CombatPhaseAnimation,
-    WaitingPhase, Count
+    WaitingPhase, BossProgress, Count
 };
 const char* text_anchor_name(TextAnchor anchor);
 
@@ -36,6 +36,9 @@ struct CombatStructureCounts {
 };
 struct TransitionFlareCounts {
     int bloom = 0, max_bright_row = 0;
+};
+struct PhasePillCounts {
+    int white = 0, colored = 0;
 };
 struct FundsLayoutCounts {
     int yellow_icon_pixels = 0;
@@ -49,6 +52,8 @@ struct ScreenObservations {
     std::array<TextObservation, static_cast<std::size_t>(TextAnchor::Count)> text;
     CombatStructureCounts combat_structure;
     TransitionFlareCounts transition_flare;
+    PhasePillCounts phase_pill;
+    int boss_bar_red_pixels = 0;
     int transition_chevron_pixels = 0;
     FundsLayoutCounts funds_layout;
     int countdown_green_pixels = 0;
