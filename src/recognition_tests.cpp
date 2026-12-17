@@ -562,6 +562,12 @@ int run_recognition_tests() {
             const auto legacy=load_state_record(corrupt);
             if(!legacy.covenant_layers.empty() || legacy.covenant_bar.rings.full_centers.size()!=7)
                 throw Error("test_failed","Record without covenant layers did not keep its bar");
+            const auto written=state_record_json(legacy);
+            if(written.find("\"covenant_layers\"")!=std::string::npos)
+                throw Error("test_failed","Record without covenant layers gained the field");
+            auto unread=synthetic;
+            unread.covenant_layers.clear();
+            state_error("state_invalid",[&]{save_state_record(unread,root/L"missing-layers-output");});
         }
         std::cout << "state: covenant bar validation, unknown-name rejection and pre-v12 records passed\n";
         bad_state("\"remaining_time\":","\"missing_remaining_time\":","state_invalid");

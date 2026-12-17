@@ -188,7 +188,9 @@ std::string serialize(const StateRecord& r) {
     s+=",\"round\":"+extra(r.round,r.round.value?std::to_string(*r.round.value):"null");
     s+=",\"funds\":"+extra(r.funds,r.funds.value?std::to_string(*r.funds.value):"null");
     s+=",\"stage\":"+extra(r.stage,r.stage.value?quote_json(*r.stage.value):"null")+",\"remaining_time_unit\":\"seconds\",\"remaining_time\":"+extra(r.remaining_time,r.remaining_time.value?std::to_string(*r.remaining_time.value):"null")+",\"covenant_bar\":"+covenant_bar_json(r.covenant_bar)+
-        ",\"covenant_layers\":"+covenant_layers_json(r.covenant_layers)+",\"evidence\":[";
+        // A record saved before v17 has rings but no layers; keep the key absent.
+        (r.covenant_layers.empty()&&!r.covenant_bar.rings.full_centers.empty() ? std::string{} :
+            ",\"covenant_layers\":"+covenant_layers_json(r.covenant_layers))+",\"evidence\":[";
     for(size_t i=0;i<r.evidence.size();++i) {if(i)s+=',';s+=quote_json(r.evidence[i]);} return s+"]}";
 }
 CovenantBarObservation read_covenant_bar(const JsonObject& o) {
@@ -302,6 +304,7 @@ fs::path save_state_record(const Analysis& a,const fs::path& output) {
     }
     r.category=a.category;r.special_view=a.special_view;r.reason=a.reason;r.recognizer_version=a.recognizer_version;r.runtime_version=a.runtime_version;r.model_sha256=a.model_sha256;r.dictionary_sha256=a.dictionary_sha256;r.evidence=a.evidence;r.funds=a.funds;r.stage=a.stage;r.remaining_time=a.remaining_time;
     r.round=a.round;r.covenant_bar=a.covenant_bar;r.covenant_layers=a.covenant_layers;
+    if(r.covenant_layers.size()!=r.covenant_bar.rings.full_centers.size()) invalid("covenant_layers");
     // Reuse the public-load validation contract before any filesystem mutation.
     const auto content=serialize(r);if(content.size()>record_limit) throw Error("state_resource_limit","State exceeds size limit");parse(content);
     std::error_code ec;fs::create_directories(output,ec);if(ec) throw Error("state_io","Cannot create state output directory");
