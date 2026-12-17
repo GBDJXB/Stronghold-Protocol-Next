@@ -60,6 +60,7 @@
     <ClCompile Include="$(RepositoryRoot)\src\analysis.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\observation.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\covenant_bar.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\covenant_layers.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\screen_rules.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\state.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\state_synthesis.cpp" />

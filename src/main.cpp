@@ -265,7 +265,8 @@ int wmain(int argc, wchar_t** argv) {
                 << ",\"dictionary_sha256\":" << quote_json(result.stage.dictionary_sha256)
                 << "},\"remaining_time_unit\":\"seconds\"";
             write_numeric("remaining_time",result.remaining_time);
-            std::cout << ",\"covenant_bar\":" << covenant_bar_json(result.covenant_bar);
+            std::cout << ",\"covenant_bar\":" << covenant_bar_json(result.covenant_bar)
+                      << ",\"covenant_layers\":" << covenant_layers_json(result.covenant_layers);
             std::cout << ",\"metadata\":" << result.source.metadata_json << "}\n";
             return 0;
         }

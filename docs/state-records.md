@@ -34,6 +34,18 @@
 
 `alignment` 非空当且仅当 `reason` 为 `recognized`，此时 `lattice_x` 必须有值。检测只在普通局内且不宽于 16:9 时运行，其他类别只接受 `screen_not_supported`。`screen_not_supported`、`unsupported_layout` 和 `no_rings` 不得带圆环中心或 `lattice_x`，前两者也不得带部分圆环。数值按最短往返形式写出，重读后逐位相同。识别器 v12 之前保存的记录没有该字段，重读时按 `screen_not_supported` 处理。
 
+`covenant_layers` 是数组，按从左到右的顺序对应 `covenant_bar.rings.full_centers` 的每一项：
+
+| 字段 | 内容 |
+| --- | --- |
+| `center` | 圆环中心，与 `full_centers` 中的值相同 |
+| `name`、`name_confidence` | 圆环下方名称的原始读数和置信度 |
+| `layers` | 永久层数；没有读出时为 `null` |
+| `count_text`、`count_confidence` | 数字的原始读数和置信度 |
+| `reason` | `count_digits`、`unreadable_name`、`no_count`、`temporary_count_not_supported` 或 `unreadable_count` |
+
+`layers` 非空当且仅当 `reason` 为 `count_digits`，此时它必须在 0–999 内并与 `count_text` 一致。名称使用画面分类的通用模型，数字使用与 `round` 相同的字符模型，因此不重复保存模型 SHA256。识别器 v17 之前保存的记录没有该字段，重读时为空数组；字段存在时，项数必须等于圆环数。
+
 特殊视角只接受 `covenant_overlay` 和 `role_skill_overlay`。旧的 `information` 和 `result` 返回 `state_invalid`。未知来源类型、字段校验失败或来源关联不一致也返回 `state_invalid`。Schema 1 和 2 返回 `state_version`。
 
 记录输入须为普通文件且不能是 reparse point。JSON 上限 2 MiB，内嵌元数据上限 1 MiB。保存与重读的时间和额外空间均为 O(记录字节数)。
