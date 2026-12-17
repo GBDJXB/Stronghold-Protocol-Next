@@ -171,11 +171,12 @@ void test_development_labels() {
     for(const auto& range : labels) for(int index=range.first;index<=range.last;++index) {
         if(range.label==Label::EmptyScreen && !models) { ++skipped; continue; }
         auto frame=load_arkocr_frame(packages.at(range.package),index);
-        const bool ordinary_probe=range.package=='B' && index==1;
+        // F 20 is rest before the shop opens; B 1 is a plain ordinary screen.
+        const bool ordinary_probe=(range.package=='B' && index==1) || (range.package=='F' && index==20);
         CovenantBarObservation observed;
         if(models && (range.label==Label::EmptyScreen || ordinary_probe)) {
             const auto analysis=analyze_capture(std::move(frame),*models);
-            if(ordinary_probe) expect(analysis.category=="ordinary_in_game","Covenant bar B 1 must be an ordinary screen");
+            if(ordinary_probe) expect(analysis.category=="ordinary_in_game",std::string("Covenant bar ")+range.package+' '+std::to_string(index)+" must be an ordinary screen");
             observed=analysis.covenant_bar;
         } else {
             observed=observe_covenant_bar(frame.capture.frame);
