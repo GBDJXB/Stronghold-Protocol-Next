@@ -26,7 +26,7 @@ void test_development_fields() {
     struct CountdownSample { int frame_index, seconds; };
     constexpr CountdownSample win_samples[]={{337,115},{342,100},{395,101},{438,113},{212,80},{60,25}};
     constexpr CountdownSample loss_samples[]={{38,35},{108,19}};
-    constexpr CountdownSample resumed_samples[]={{359,111},{573,111},{358,113}};
+    constexpr CountdownSample resumed_samples[]={{359,111},{573,111},{358,113},{750,49}};
     struct StageSample { int frame_index; bool completed; };
     constexpr StageSample win_stages[]={{320,true},{86,true},{200,false},{273,false},{451,false}};
     constexpr StageSample loss_stages[]={{160,false}};
@@ -52,7 +52,7 @@ void test_development_fields() {
     const std::vector<ScreenSample> resumed_screens{
         {604,"unknown","insufficient_supported_text",{}},{711,"unknown","insufficient_supported_text",{}},
         {137,"special_in_game","role_skill_panel_heading",{}},{714,"special_in_game","role_skill_panel_heading",{}},
-        {390,"unknown","unsupported_skill_targeting",{}}};
+        {390,"unknown","unsupported_skill_targeting",{}},{750,"ordinary_in_game","boss_panorama_view_label",{}}};
     std::size_t stage_failures=0, stage_checks=0;
     const auto check_package=[&](const fs::path& package,const char* package_label,
         const auto& countdown_samples,const auto& stage_samples,const std::vector<ScreenSample>& screen_samples) {

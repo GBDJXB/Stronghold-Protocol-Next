@@ -73,7 +73,7 @@ const char* reason_name(SpecialView view) {
 const char* reason_name(OrdinaryReason reason) {
     static constexpr const char* names[]{
         "stable_rest_text_anchors","reviewed_combat_control_and_playfield_structure",
-        "boss_bar_combat_control_and_playfield_structure"
+        "boss_bar_combat_control_and_playfield_structure","boss_panorama_view_label"
     };
     return enum_name(reason,names);
 }
@@ -222,6 +222,9 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         if(!observations.countdown_present()) return finish(Rejected{RejectReason::CombatTransitionAnimation});
         if(combat_controls && visible_combat_structure(observations.combat_structure,evidence))
             return finish(BossCombat{});
+        const auto& view_label=read(TextAnchor::BossViewLabel);
+        if(escape.text=="ESC" && escape.confidence>=.95 && view_label.text=="全景" && view_label.confidence>=.95)
+            return finish(BossCombat{.panorama=true});
         return finish(Rejected{RejectReason::InsufficientSupportedText});
     }
     if(round_hud && (flare.bloom>=50 || flare.max_bright_row>=40 || chevrons || animated_pill ||

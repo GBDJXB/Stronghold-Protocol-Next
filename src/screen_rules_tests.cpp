@@ -400,6 +400,21 @@ void run_screen_rules_tests() {
             "Boss combat stage changed");
         check(expect_recognized(boss_fields.remaining_time,FieldReason::CountdownDigits,
             "countdown_digits","Boss combat countdown was not recognized")==96,"Boss combat countdown changed");
+        auto panorama=boss;
+        set(panorama,TextAnchor::CombatViewControl,"",0);
+        panorama.combat_structure={};
+        set(panorama,TextAnchor::BossViewLabel,"全景",.95);
+        check(classification<BossCombat>(classify(panorama),"The boss panorama view was not classified as combat").panorama,
+            "The boss panorama view was reported as the own-field view");
+        check(!classification<BossCombat>(classify(boss),"Boss combat was not classified").panorama,
+            "The own-field boss view was reported as the panorama");
+        set(panorama,TextAnchor::BossViewLabel,"自己",.95);
+        expect_rejected(panorama,RejectReason::InsufficientSupportedText,"insufficient_supported_text",
+            "A boss view without the deployment HUD or the panorama label was accepted");
+        set(panorama,TextAnchor::BossViewLabel,"全景",.95);
+        set(panorama,TextAnchor::CombatEscapeControl,"",0);
+        expect_rejected(panorama,RejectReason::InsufficientSupportedText,"insufficient_supported_text",
+            "A panorama label without ESC was accepted");
         auto red_map=boss;
         set(red_map,TextAnchor::RoundLabel,"回合",.95);
         red_map.phase_pill={};
