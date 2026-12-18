@@ -16,18 +16,21 @@
 namespace stronghold {
 namespace {
 void test_development_fields() {
-    wchar_t win_package[32768]{}, loss_package[32768]{}, maa[32768]{};
+    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, maa[32768]{};
     const bool has_win=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_WIN_PACKAGE",win_package,32768)!=0;
     const bool has_loss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_LOSS_PACKAGE",loss_package,32768)!=0;
-    if(!has_win && !has_loss) return;
+    const bool has_resumed=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_RESUMED_PACKAGE",resumed_package,32768)!=0;
+    if(!has_win && !has_loss && !has_resumed) return;
     if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
     OcrModels models(maa);
     struct CountdownSample { int frame_index, seconds; };
     constexpr CountdownSample win_samples[]={{337,115},{342,100},{395,101},{438,113},{212,80},{60,25}};
     constexpr CountdownSample loss_samples[]={{38,35},{108,19}};
+    constexpr CountdownSample resumed_samples[]={{359,111},{573,111},{358,113}};
     struct StageSample { int frame_index; bool completed; };
     constexpr StageSample win_stages[]={{320,true},{86,true},{200,false},{273,false},{451,false}};
     constexpr StageSample loss_stages[]={{160,false}};
+    constexpr StageSample resumed_stages[]={{359,false}};
     struct ScreenSample { int frame_index; const char* category; const char* reason; std::optional<int> funds; };
     constexpr const char* rest="stable_rest_text_anchors";
     constexpr const char* transition="unsupported_combat_transition_animation";
@@ -46,6 +49,7 @@ void test_development_fields() {
         {174,"out_of_game","match_settlement_interrupted",{}},{181,"out_of_game","match_settlement_interrupted",{}},
         {173,"unknown","insufficient_supported_text",{}},
         {85,"ordinary_in_game",rest,6},{149,"ordinary_in_game",rest,8}};
+    const std::vector<ScreenSample> resumed_screens;
     std::size_t stage_failures=0, stage_checks=0;
     const auto check_package=[&](const fs::path& package,const char* package_label,
         const auto& countdown_samples,const auto& stage_samples,const std::vector<ScreenSample>& screen_samples) {
@@ -95,6 +99,7 @@ void test_development_fields() {
     }
     if(has_win) check_package(win_package,"win package",win_samples,win_stages,win_screens);
     if(has_loss) check_package(loss_package,"loss package",loss_samples,loss_stages,loss_screens);
+    if(has_resumed) check_package(resumed_package,"resumed package",resumed_samples,resumed_stages,resumed_screens);
     std::cout << "recognition: development stage frames "
         << stage_checks-stage_failures << '/' << stage_checks << " passed\n";
     if(stage_failures) throw Error("test_failed","Development stage checks failed");
