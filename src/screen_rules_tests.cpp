@@ -205,8 +205,10 @@ void run_screen_rules_tests() {
         classification<OrdinaryRest>(classify(covenant),"An unsure fraction was taken for a covenant popup");
 
         auto role_skill=rest;
-        role_skill.role_skill_headings={TextObservation{"技能",.99},TextObservation{"【技能】说明",.96}};
+        role_skill.role_skill_headings={TextObservation{"技能",.99},TextObservation{"【技能】",.96}};
         expect_special(role_skill,SpecialView::RoleSkillOverlay,"role_skill_overlay","role_skill_panel_heading");
+        role_skill.role_skill_headings[1]={"【斥退】战斗经过较",.92};
+        classification<OrdinaryRest>(classify(role_skill),"An enemy preview bullet was taken for a role skill heading");
         role_skill.role_skill_headings[1]={};
         classification<OrdinaryRest>(classify(role_skill),"Unbracketed text obscured ordinary rest");
 

@@ -49,7 +49,9 @@ void test_development_fields() {
         {174,"out_of_game","match_settlement_interrupted",{}},{181,"out_of_game","match_settlement_interrupted",{}},
         {173,"unknown","insufficient_supported_text",{}},
         {85,"ordinary_in_game",rest,6},{149,"ordinary_in_game",rest,8}};
-    const std::vector<ScreenSample> resumed_screens;
+    const std::vector<ScreenSample> resumed_screens{
+        {604,"unknown","insufficient_supported_text",{}},{711,"unknown","insufficient_supported_text",{}},
+        {137,"special_in_game","role_skill_panel_heading",{}},{714,"special_in_game","role_skill_panel_heading",{}}};
     std::size_t stage_failures=0, stage_checks=0;
     const auto check_package=[&](const fs::path& package,const char* package_label,
         const auto& countdown_samples,const auto& stage_samples,const std::vector<ScreenSample>& screen_samples) {

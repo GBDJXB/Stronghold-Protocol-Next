@@ -176,9 +176,10 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         const auto& skill=observations.role_skill_headings[index];
         if(skill.text.empty()) continue;
         append_text_evidence(evidence,heading_names[index],skill);
+        // The skill name sits alone on its line. Enemy preview bullets also start with a bracketed name, but
+        // their description continues after it.
         const auto has_heading=[&](std::string_view open,std::string_view close) {
-            const auto end=skill.text.find(close,open.size());
-            return skill.text.starts_with(open) && end!=std::string::npos && end>open.size();
+            return skill.text.size()>open.size()+close.size() && skill.text.starts_with(open) && skill.text.ends_with(close);
         };
         if(skill.confidence>=.75 &&
            (has_heading("【","】") || has_heading("[","]")))
