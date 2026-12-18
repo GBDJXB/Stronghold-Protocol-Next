@@ -266,7 +266,8 @@ int wmain(int argc, wchar_t** argv) {
                 << "},\"remaining_time_unit\":\"seconds\"";
             write_numeric("remaining_time",result.remaining_time);
             std::cout << ",\"covenant_bar\":" << covenant_bar_json(result.covenant_bar)
-                      << ",\"covenant_layers\":" << covenant_layers_json(result.covenant_layers);
+                      << ",\"covenant_layers\":" << covenant_layers_json(result.covenant_layers)
+                      << ",\"damage_share\":" << damage_share_json(result.damage_share);
             std::cout << ",\"metadata\":" << result.source.metadata_json << "}\n";
             return 0;
         }

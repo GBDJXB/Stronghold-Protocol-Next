@@ -46,6 +46,16 @@
 
 `layers` 非空当且仅当 `reason` 为 `count_digits`，此时它必须在 0–999 内并与 `count_text` 一致。名称使用画面分类的通用模型，数字使用与 `round` 相同的字符模型，因此不重复保存模型 SHA256。识别器 v17 之前保存的记录没有该字段，重读时为空数组；字段存在时，项数必须等于圆环数。
 
+`damage_share` 是数组，按面板从上到下的顺序记录首领战输出占比面板的每一行，最多三行。只有普通局内画面可以带这个字段：
+
+| 字段 | 内容 |
+| --- | --- |
+| `percent` | 该行的输出占比，0–100；没有读出时为 `null` |
+| `text`、`confidence` | 数字的原始读数和置信度 |
+| `reason` | `percent_digits` 或 `unreadable_percent` |
+
+`percent` 非空当且仅当 `reason` 为 `percent_digits`，此时它必须与 `text` 一致。数字使用与 `round` 相同的字符模型。没有行时省略整个键，空数组返回 `state_invalid`。识别器 v19 之前保存的记录没有该字段，读回时为空表，写回时字节不变。
+
 特殊视角只接受 `covenant_overlay` 和 `role_skill_overlay`。旧的 `information` 和 `result` 返回 `state_invalid`。未知来源类型、字段校验失败或来源关联不一致也返回 `state_invalid`。Schema 1 和 2 返回 `state_version`。
 
 记录输入须为普通文件且不能是 reparse point。JSON 上限 2 MiB，内嵌元数据上限 1 MiB。保存与重读的时间和额外空间均为 O(记录字节数)。
