@@ -407,6 +407,7 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"boss_progress",{Anchor::Center,Dock::Top,690,28,94,44}},
     {"settlement_title",{Anchor::Left,Dock::Top,238,288,364,102}},
     {"settlement_level",{Anchor::Left,Dock::Top,310,226,170,50}},
+    {"skill_target_prompt",{Anchor::Center,Dock::Top,780,210,410,38}},
 });
 static_assert(text_regions.size()==static_cast<std::size_t>(TextAnchor::Count));
 }

@@ -204,6 +204,13 @@ void run_screen_rules_tests() {
         covenant.covenant_activation={"2/2",.749};
         classification<OrdinaryRest>(classify(covenant),"An unsure fraction was taken for a covenant popup");
 
+        auto targeting=rest;
+        set(targeting,TextAnchor::SkillTargetPrompt,"请指向战场或整备区的干员",.9);
+        expect_rejected(targeting,RejectReason::SkillTargeting,"unsupported_skill_targeting",
+            "Rest with a dragged skill awaiting its target was accepted");
+        set(targeting,TextAnchor::SkillTargetPrompt,"请指向战场或整备区的干员",.89);
+        classification<OrdinaryRest>(classify(targeting),"An unsure target prompt rejected ordinary rest");
+
         auto role_skill=rest;
         role_skill.role_skill_headings={TextObservation{"技能",.99},TextObservation{"【技能】",.96}};
         expect_special(role_skill,SpecialView::RoleSkillOverlay,"role_skill_overlay","role_skill_panel_heading");
@@ -452,6 +459,7 @@ void run_screen_rules_tests() {
             text_evidence("settlement_title",combat.text_at(TextAnchor::SettlementTitle)),
             text_evidence("settlement_level",combat.text_at(TextAnchor::SettlementLevel)),
             text_evidence("selected_attack_range",combat.text_at(TextAnchor::SelectedAttackRange)),
+            text_evidence("skill_target_prompt",combat.text_at(TextAnchor::SkillTargetPrompt)),
             text_evidence("tooltip_protection",combat.text_at(TextAnchor::TooltipProtection)),
             text_evidence("round_label",combat.text_at(TextAnchor::RoundLabel)),
             text_evidence("rest_phase",combat.text_at(TextAnchor::RestPhase)),
@@ -505,6 +513,7 @@ void run_screen_rules_tests() {
             text_evidence("settlement_title",rest.text_at(TextAnchor::SettlementTitle)),
             text_evidence("settlement_level",rest.text_at(TextAnchor::SettlementLevel)),
             text_evidence("selected_attack_range",rest.text_at(TextAnchor::SelectedAttackRange)),
+            text_evidence("skill_target_prompt",rest.text_at(TextAnchor::SkillTargetPrompt)),
             text_evidence("tooltip_protection",rest.text_at(TextAnchor::TooltipProtection)),
             text_evidence("round_label",rest.text_at(TextAnchor::RoundLabel)),
             text_evidence("rest_phase",rest.text_at(TextAnchor::RestPhase)),

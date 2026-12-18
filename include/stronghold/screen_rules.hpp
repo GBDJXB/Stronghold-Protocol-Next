@@ -11,7 +11,7 @@ enum class OrdinaryReason { RestAnchors, CombatStructure, BossCombatStructure };
 enum class RejectReason {
     UnsupportedDimensions, LoadingFeedback, ReconnectOverlay, ResultOverlay,
     SelectedOperator, GoalTooltip, InformationPage,
-    CombatTransitionAnimation, InsufficientSupportedText
+    CombatTransitionAnimation, InsufficientSupportedText, SkillTargeting
 };
 
 struct OutOfGame { OutOfGameScreen screen; };
