@@ -227,6 +227,10 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (std::wstring(argv[1]) == L"analyze-archive") {
             const auto options=parse_archive_options(argc,argv,true);
+            // Offline OCR saturates a core per process; yield to foreground apps but keep a lower caller-chosen class.
+            const auto priority=GetPriorityClass(GetCurrentProcess());
+            if(priority!=IDLE_PRIORITY_CLASS && priority!=BELOW_NORMAL_PRIORITY_CLASS)
+                SetPriorityClass(GetCurrentProcess(),BELOW_NORMAL_PRIORITY_CLASS);
             OcrModels models(options.maa_root);
             const auto result=options.frame ? analyze_capture(load_arkocr_frame(options.archive,*options.frame),models) :
                 analyze_capture_archive(options.archive,models);
