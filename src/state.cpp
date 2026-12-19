@@ -123,6 +123,15 @@ void validate_covenant_layers(const std::vector<CovenantLayers>& layers,const Co
         if(recognized!=entry.layers.has_value()||(recognized&&(*entry.layers<0||*entry.layers>999||std::to_string(*entry.layers)!=entry.count_text||entry.name.empty()))) invalid("covenant_layers.layers");
     }
 }
+void validate_damage_share(const std::vector<DamageShare>& rows,const std::string& category) {
+    if(rows.empty()) return;
+    if(rows.size()>3||category!="ordinary_in_game") invalid("damage_share");
+    for(const auto& row : rows) {
+        if(!std::isfinite(row.confidence)||row.confidence<0||row.confidence>1) invalid("damage_share.confidence");
+        const bool recognized=row.reason==DamageShareReason::PercentDigits;
+        if(recognized!=row.percent.has_value()||(recognized&&(*row.percent<0||*row.percent>100||std::to_string(*row.percent)!=row.text))) invalid("damage_share.percent");
+    }
+}
 void validate(const StateRecord& r) {
     if(r.id.empty()) invalid("id");
     if(r.observation_status!="historical") invalid("observation_status");
@@ -159,6 +168,7 @@ void validate(const StateRecord& r) {
     } else if(f.status!="unknown"||f.value) invalid("funds.status/value");
     validate_covenant_bar(r.covenant_bar,r.category);
     validate_covenant_layers(r.covenant_layers,r.covenant_bar.rings);
+    validate_damage_share(r.damage_share,r.category);
     if(r.source_metadata_json.size()>metadata_limit) throw Error("state_resource_limit","Source metadata exceeds limit");
     const auto metadata=JsonObject::Parse(winrt::hstring(wide(r.source_metadata_json)));
     std::visit([&](const auto& source) { validate_source(source,metadata); },r.source);
@@ -190,7 +200,9 @@ std::string serialize(const StateRecord& r) {
     s+=",\"stage\":"+extra(r.stage,r.stage.value?quote_json(*r.stage.value):"null")+",\"remaining_time_unit\":\"seconds\",\"remaining_time\":"+extra(r.remaining_time,r.remaining_time.value?std::to_string(*r.remaining_time.value):"null")+",\"covenant_bar\":"+covenant_bar_json(r.covenant_bar)+
         // A record saved before v17 has rings but no layers; keep the key absent.
         (r.covenant_layers.empty()&&!r.covenant_bar.rings.full_centers.empty() ? std::string{} :
-            ",\"covenant_layers\":"+covenant_layers_json(r.covenant_layers))+",\"evidence\":[";
+            ",\"covenant_layers\":"+covenant_layers_json(r.covenant_layers))+
+        // Only a boss fight with the panel shown has rows; records before v19 never have the key.
+        (r.damage_share.empty() ? std::string{} : ",\"damage_share\":"+damage_share_json(r.damage_share))+",\"evidence\":[";
     for(size_t i=0;i<r.evidence.size();++i) {if(i)s+=',';s+=quote_json(r.evidence[i]);} return s+"]}";
 }
 CovenantBarObservation read_covenant_bar(const JsonObject& o) {
@@ -243,6 +255,29 @@ std::vector<CovenantLayers> read_covenant_layers(const JsonObject& o,const Coven
     if(result.size()!=rings.full_centers.size()) invalid("covenant_layers");
     return result;
 }
+std::vector<DamageShare> read_damage_share(const JsonObject& o) {
+    std::vector<DamageShare> result;
+    if(!o.HasKey(L"damage_share")) return result;
+    for(auto item:member(o,"damage_share",JsonValueType::Array).GetArray()) {
+        if(item.ValueType()!=JsonValueType::Object) invalid("damage_share");
+        const auto entry=item.GetObject();
+        DamageShare row{{},text(entry,"text"),number(entry,"confidence")};
+        if(!entry.HasKey(L"percent")) invalid("damage_share.percent");
+        if(entry.GetNamedValue(L"percent").ValueType()!=JsonValueType::Null) {
+            const auto value=number(entry,"percent");
+            if(std::trunc(value)!=value||value<0||value>100) invalid("damage_share.percent");
+            row.percent=static_cast<int>(value);
+        }
+        const auto reason=text(entry,"reason");
+        if(reason==reason_name(DamageShareReason::PercentDigits)) row.reason=DamageShareReason::PercentDigits;
+        else if(reason==reason_name(DamageShareReason::UnreadablePercent)) row.reason=DamageShareReason::UnreadablePercent;
+        else invalid("damage_share.reason");
+        result.push_back(std::move(row));
+    }
+    // An empty panel is written without the key.
+    if(result.empty()) invalid("damage_share");
+    return result;
+}
 StateRecord parse(const std::string& content) {
     try {
         auto o=JsonObject::Parse(winrt::hstring(wide(content)));
@@ -285,6 +320,7 @@ StateRecord parse(const std::string& content) {
         }
         r.covenant_bar=read_covenant_bar(o);
         r.covenant_layers=read_covenant_layers(o,r.covenant_bar.rings);
+        r.damage_share=read_damage_share(o);
         for(auto item:member(o,"evidence",JsonValueType::Array).GetArray()) {if(item.ValueType()!=JsonValueType::String) invalid("evidence");r.evidence.push_back(winrt::to_string(item.GetString()));}
         validate(r);return r;
     } catch(const winrt::hresult_error&) {throw Error("state_invalid","Malformed or inconsistent state JSON");}
@@ -303,7 +339,7 @@ fs::path save_state_record(const Analysis& a,const fs::path& output) {
         r.source=WgcRecordSource{a.source.id,capture.requested_at,capture.completed_at,directory};
     }
     r.category=a.category;r.special_view=a.special_view;r.reason=a.reason;r.recognizer_version=a.recognizer_version;r.runtime_version=a.runtime_version;r.model_sha256=a.model_sha256;r.dictionary_sha256=a.dictionary_sha256;r.evidence=a.evidence;r.funds=a.funds;r.stage=a.stage;r.remaining_time=a.remaining_time;
-    r.round=a.round;r.covenant_bar=a.covenant_bar;r.covenant_layers=a.covenant_layers;
+    r.round=a.round;r.covenant_bar=a.covenant_bar;r.covenant_layers=a.covenant_layers;r.damage_share=a.damage_share;
     if(r.covenant_layers.size()!=r.covenant_bar.rings.full_centers.size()) invalid("covenant_layers");
     // Reuse the public-load validation contract before any filesystem mutation.
     const auto content=serialize(r);if(content.size()>record_limit) throw Error("state_resource_limit","State exceeds size limit");parse(content);

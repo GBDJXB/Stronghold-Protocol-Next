@@ -39,9 +39,10 @@ Analysis analyze_capture(LoadedCapture source, OcrModels& models) {
             result.reason=reason_name(screen.reason);
         } else {
             result.category=name(ScreenCategory::OrdinaryInGame);
-            if constexpr(std::is_same_v<Screen,BossCombat>)
+            if constexpr(std::is_same_v<Screen,BossCombat>) {
                 result.reason=reason_name(screen.panorama ? OrdinaryReason::BossPanorama : OrdinaryReason::BossCombatStructure);
-            else
+                result.damage_share=read_damage_share(view,models);
+            } else
                 result.reason=reason_name(std::is_same_v<Screen,OrdinaryRest> ? OrdinaryReason::RestAnchors : OrdinaryReason::CombatStructure);
             result.covenant_bar=observe_covenant_bar(frame);
             result.covenant_layers=read_covenant_layers(view,result.covenant_bar.rings,models);

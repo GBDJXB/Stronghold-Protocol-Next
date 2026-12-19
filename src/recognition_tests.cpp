@@ -102,7 +102,20 @@ void test_development_fields() {
     }
     if(has_win) check_package(win_package,"win package",win_samples,win_stages,win_screens);
     if(has_loss) check_package(loss_package,"loss package",loss_samples,loss_stages,loss_screens);
-    if(has_resumed) check_package(resumed_package,"resumed package",resumed_samples,resumed_stages,resumed_screens);
+    if(has_resumed) {
+        check_package(resumed_package,"resumed package",resumed_samples,resumed_stages,resumed_screens);
+        // Boss frames: before the panel opens, two separated ones, and a lone zero the text model reads as a letter.
+        const std::vector<std::pair<int,std::vector<std::optional<int>>>> shares{
+            {718,{}},{737,{18,15,8}},{748,{24,21,11}},{750,{25,22,12}},{720,{{},{},{}}}};
+        for(const auto& [frame_index,expected] : shares) {
+            const auto observed=analyze_capture(load_arkocr_frame(resumed_package,frame_index),models);
+            std::vector<std::optional<int>> read;
+            for(const auto& row : observed.damage_share) read.push_back(row.percent);
+            if(read!=expected) throw Error("test_failed","Development damage share frame "+std::to_string(frame_index)+
+                " changed: "+damage_share_json(observed.damage_share));
+        }
+        std::cout << "recognition: development damage share frames " << shares.size() << '/' << shares.size() << " passed\n";
+    }
     std::cout << "recognition: development stage frames "
         << stage_checks-stage_failures << '/' << stage_checks << " passed\n";
     if(stage_failures) throw Error("test_failed","Development stage checks failed");
@@ -286,11 +299,13 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
 }
 void run_screen_rules_tests();
 void run_covenant_bar_tests();
+void run_damage_share_tests();
 int run_recognition_tests() {
     try {
         test_development_fields();
         run_screen_rules_tests();
         run_covenant_bar_tests();
+        run_damage_share_tests();
         {
             Frame source; source.width=1920; source.height=1200;
             source.rgb.resize(static_cast<std::size_t>(source.width)*source.height*3);
@@ -412,6 +427,7 @@ int run_recognition_tests() {
         for(const double center : synthetic.covenant_bar.rings.full_centers)
             synthetic.covenant_layers.push_back({center,"盟约",.9871234567,{},"",0,CovenantLayersReason::NoCount});
         synthetic.covenant_layers[1]={690.1,"奥术",.99,264,"264",.98,CovenantLayersReason::CountDigits};
+        synthetic.damage_share={{18,"18",.99,DamageShareReason::PercentDigits},{{},"o",.989,DamageShareReason::UnreadablePercent}};
         const auto record_file=save_state_record(synthetic,root / L"states");
         const auto state=load_state_record(record_file);
         const auto& state_source=std::get<WgcRecordSource>(state.source);
@@ -433,6 +449,7 @@ int run_recognition_tests() {
            state.covenant_bar.reason!=CovenantBarReason::Recognized)
             throw Error("test_failed","State lost the covenant bar observation");
         if(state.covenant_layers!=synthetic.covenant_layers) throw Error("test_failed","State lost the covenant layers");
+        if(state.damage_share!=synthetic.damage_share) throw Error("test_failed","State lost the damage share");
         std::cout << "state: covenant bar rings, lattice, alignment and reason round-trip exactly passed\n";
         std::cout << "state: recognized value reloads as historical with source passed\n";
         const auto unknown_file=save_state_record(observation,root / L"states");
@@ -578,6 +595,21 @@ int run_recognition_tests() {
             state_error("state_invalid",[&]{save_state_record(unread,root/L"missing-layers-output");});
         }
         std::cout << "state: covenant bar validation, unknown-name rejection and pre-v12 records passed\n";
+        bad_state("\"percent\":18","\"percent\":19","state_invalid");
+        bad_state("\"percent\":18","\"percent\":null","state_invalid");
+        bad_state("\"reason\":\"percent_digits\"","\"reason\":\"unsupported\"","state_invalid");
+        {
+            // A record without rows leaves the key out, so an empty array is not canonical.
+            auto content=original_state;
+            const auto begin=content.find(",\"damage_share\":"), end=content.find(",\"evidence\":");
+            if(begin==std::string::npos || end<begin) throw Error("test_failed","Damage share fixture missing");
+            content.replace(begin,end-begin,",\"damage_share\":[]");
+            {std::ofstream out(corrupt,std::ios::binary|std::ios::trunc);out<<content;}
+            state_error("state_invalid",[&]{load_state_record(corrupt);});
+            if(state_record_json(unknown_state).find("\"damage_share\"")!=std::string::npos)
+                throw Error("test_failed","Record without damage share gained the field");
+        }
+        std::cout << "state: damage share round-trip and validation passed\n";
         bad_state("\"remaining_time\":","\"missing_remaining_time\":","state_invalid");
         bad_state("\"remaining_time_unit\":\"seconds\"","\"remaining_time_unit\":\"minutes\"","state_invalid");
         bad_state("\"value\":47","\"value\":null","state_invalid");
