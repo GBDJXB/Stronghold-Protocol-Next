@@ -16,11 +16,13 @@
 namespace stronghold {
 namespace {
 void test_development_fields() {
-    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, maa[32768]{};
+    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, maa[32768]{};
     const bool has_win=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_WIN_PACKAGE",win_package,32768)!=0;
     const bool has_loss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_LOSS_PACKAGE",loss_package,32768)!=0;
     const bool has_resumed=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_RESUMED_PACKAGE",resumed_package,32768)!=0;
-    if(!has_win && !has_loss && !has_resumed) return;
+    // A 1920x1200 match with temporary 乌萨斯 layers and both boss fights.
+    const bool has_two_boss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_TWO_BOSS_PACKAGE",two_boss_package,32768)!=0;
+    if(!has_win && !has_loss && !has_resumed && !has_two_boss) return;
     if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
     OcrModels models(maa);
     struct CountdownSample { int frame_index, seconds; };
@@ -115,6 +117,18 @@ void test_development_fields() {
                 " changed: "+damage_share_json(observed.damage_share));
         }
         std::cout << "recognition: development damage share frames " << shares.size() << '/' << shares.size() << " passed\n";
+    }
+    if(has_two_boss) {
+        // Both boss fights, docked to the vertical middle on 1920x1200.
+        const std::vector<std::pair<int,std::vector<std::optional<int>>>> shares{{861,{}},{894,{27,20,20}},{1006,{15,12,5}}};
+        for(const auto& [frame_index,expected] : shares) {
+            const auto observed=analyze_capture(load_arkocr_frame(two_boss_package,frame_index),models);
+            std::vector<std::optional<int>> read;
+            for(const auto& row : observed.damage_share) read.push_back(row.percent);
+            if(read!=expected) throw Error("test_failed","Development damage share frame "+std::to_string(frame_index)+
+                " changed: "+damage_share_json(observed.damage_share));
+        }
+        std::cout << "recognition: development two-boss package damage share passed\n";
     }
     std::cout << "recognition: development stage frames "
         << stage_checks-stage_failures << '/' << stage_checks << " passed\n";
