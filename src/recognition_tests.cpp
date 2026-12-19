@@ -119,6 +119,9 @@ void test_development_fields() {
         std::cout << "recognition: development damage share frames " << shares.size() << '/' << shares.size() << " passed\n";
     }
     if(has_two_boss) {
+        const auto hidden=analyze_capture(load_arkocr_frame(two_boss_package,911),models);
+        if(hidden.category!="ordinary_in_game" || hidden.round.reason!="round_hidden_question_marks")
+            throw Error("test_failed","The round hidden between the boss fights was not reported: "+hidden.round.reason);
         // Both boss fights, docked to the vertical middle on 1920x1200.
         const std::vector<std::pair<int,std::vector<std::optional<int>>>> shares{{861,{}},{894,{27,20,20}},{1006,{15,12,5}}};
         for(const auto& [frame_index,expected] : shares) {
@@ -128,7 +131,7 @@ void test_development_fields() {
             if(read!=expected) throw Error("test_failed","Development damage share frame "+std::to_string(frame_index)+
                 " changed: "+damage_share_json(observed.damage_share));
         }
-        std::cout << "recognition: development two-boss package damage share passed\n";
+        std::cout << "recognition: development two-boss package hidden round and damage share passed\n";
     }
     std::cout << "recognition: development stage frames "
         << stage_checks-stage_failures << '/' << stage_checks << " passed\n";

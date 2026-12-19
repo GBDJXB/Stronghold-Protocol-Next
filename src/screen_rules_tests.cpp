@@ -569,6 +569,12 @@ void run_screen_rules_tests() {
             expect_unknown(parse_fields(OrdinaryCombat{},observations).round,
                 FieldReason::UnreadableRound,"unreadable_round","Invalid combat round was recognized");
         }
+        observations.round_digits={"??",.949428};
+        expect_unknown(parse_fields(OrdinaryRest{},observations).round,FieldReason::RoundHiddenQuestionMarks,
+            "round_hidden_question_marks","Hidden round was not reported as hidden");
+        observations.round_digits={"??",.89};
+        expect_unknown(parse_fields(OrdinaryRest{},observations).round,
+            FieldReason::UnreadableRound,"unreadable_round","Uncertain question marks were reported as a hidden round");
         std::cout << "recognition: screen rules round passed\n";
     }
 

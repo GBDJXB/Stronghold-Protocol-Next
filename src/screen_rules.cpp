@@ -19,7 +19,10 @@ Field<int> parse_round(const ScreenObservations& observations,std::vector<std::s
     const auto& digits=append_text_evidence(evidence,"round",observations.round_digits);
     static const std::regex one_or_two_digits("[0-9]{1,2}");
     Field<int> field{Unknown{},FieldReason::UnreadableRound,digits,observations.character_model};
-    if(digits.confidence>=.95 && std::regex_match(digits.text,one_or_two_digits)) {
+    // The game hides the round as "??" in the rest round between the two boss fights; the model reads it at .949.
+    if(digits.text=="??" && digits.confidence>=.9) {
+        field.reason=FieldReason::RoundHiddenQuestionMarks;
+    } else if(digits.confidence>=.95 && std::regex_match(digits.text,one_or_two_digits)) {
         const int value=std::stoi(digits.text);
         if(value>=1 && value<=30) {
             field.result=Recognized<int>{value};
@@ -92,7 +95,8 @@ const char* reason_name(FieldReason reason) {
         "unreadable_funds","funds_icon_not_supported","funds_glyph_outside_interior",
         "stable_rest_funds_text","unreadable_enemy_progress","unfinished_enemy_progress_anchors",
         "completed_enemy_progress_without_phase_anchor","finished_waiting_text","unreadable_tv_timer",
-        "rectified_tv_seconds_text","round_box_digits","unreadable_round","round_covered_by_boss_bar","countdown_digits","unreadable_countdown"
+        "rectified_tv_seconds_text","round_box_digits","unreadable_round","round_covered_by_boss_bar","countdown_digits","unreadable_countdown",
+        "round_hidden_question_marks"
     };
     return enum_name(reason,names);
 }

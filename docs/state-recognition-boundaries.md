@@ -104,7 +104,7 @@
 | 字段 | 适用阶段 | 含义 | 不适用时 |
 | --- | --- | --- | --- |
 | `remaining_time` | `combat`、`waiting` | 右上角显示的剩余秒数：默认皮肤为绿色倒计时，开发存档的皮肤 mod 为电视面板 | 休整阶段为 unknown，原因为 `no_supported_visible_timer`，不填 0 |
-| `round` | 所有阶段 | 「回合」右侧方框中的回合数，1–30 | 框被遮挡或读不出时为 unknown，原因为 `unreadable_round`。首领战中为 `round_covered_by_boss_bar` |
+| `round` | 所有阶段 | 「回合」右侧方框中的回合数，1–30 | 框被遮挡或读不出时为 unknown，原因为 `unreadable_round`。首领战中为 `round_covered_by_boss_bar`，两场首领战之间的休整回合框内显示「??」，为 `round_hidden_question_marks` |
 | `funds` | `rest` | 右下角资金框中黄色图标旁的数字，商店展开或折叠时位置相同。白色 C 是部署费用，不是资金 | 资金框被遮挡或数字读不出时为 unknown，原因说明哪项检查没有通过 |
 | `covenant_layers` | 所有阶段 | 顶部 HUD 每个盟约图标下方的层数（2026-12-04 用户确认是层数），按盟约分别记录。值的定义见下文「盟约层数」 | 图标被遮挡、名称或数字读不出时，该盟约的层数为 unknown |
 | `damage_share` | 首领战 | 右侧输出占比面板每一行的百分比，按面板从上到下排列。定义见下文「首领战输出占比」 | 面板未显示时为空表；某行数字读不出时，该行为 unknown |
