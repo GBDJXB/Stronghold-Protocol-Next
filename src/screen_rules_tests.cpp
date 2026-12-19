@@ -204,9 +204,18 @@ void run_screen_rules_tests() {
         covenant.covenant_activation={"2/2",.749};
         classification<OrdinaryRest>(classify(covenant),"An unsure fraction was taken for a covenant popup");
 
+        auto targeting=rest;
+        set(targeting,TextAnchor::SkillTargetPrompt,"请指向战场或整备区的干员",.9);
+        expect_rejected(targeting,RejectReason::SkillTargeting,"unsupported_skill_targeting",
+            "Rest with a dragged skill awaiting its target was accepted");
+        set(targeting,TextAnchor::SkillTargetPrompt,"请指向战场或整备区的干员",.89);
+        classification<OrdinaryRest>(classify(targeting),"An unsure target prompt rejected ordinary rest");
+
         auto role_skill=rest;
-        role_skill.role_skill_headings={TextObservation{"技能",.99},TextObservation{"【技能】说明",.96}};
+        role_skill.role_skill_headings={TextObservation{"技能",.99},TextObservation{"【技能】",.96}};
         expect_special(role_skill,SpecialView::RoleSkillOverlay,"role_skill_overlay","role_skill_panel_heading");
+        role_skill.role_skill_headings[1]={"【斥退】战斗经过较",.92};
+        classification<OrdinaryRest>(classify(role_skill),"An enemy preview bullet was taken for a role skill heading");
         role_skill.role_skill_headings[1]={};
         classification<OrdinaryRest>(classify(role_skill),"Unbracketed text obscured ordinary rest");
 
@@ -391,6 +400,21 @@ void run_screen_rules_tests() {
             "Boss combat stage changed");
         check(expect_recognized(boss_fields.remaining_time,FieldReason::CountdownDigits,
             "countdown_digits","Boss combat countdown was not recognized")==96,"Boss combat countdown changed");
+        auto panorama=boss;
+        set(panorama,TextAnchor::CombatViewControl,"",0);
+        panorama.combat_structure={};
+        set(panorama,TextAnchor::BossViewLabel,"全景",.95);
+        check(classification<BossCombat>(classify(panorama),"The boss panorama view was not classified as combat").panorama,
+            "The boss panorama view was reported as the own-field view");
+        check(!classification<BossCombat>(classify(boss),"Boss combat was not classified").panorama,
+            "The own-field boss view was reported as the panorama");
+        set(panorama,TextAnchor::BossViewLabel,"自己",.95);
+        expect_rejected(panorama,RejectReason::InsufficientSupportedText,"insufficient_supported_text",
+            "A boss view without the deployment HUD or the panorama label was accepted");
+        set(panorama,TextAnchor::BossViewLabel,"全景",.95);
+        set(panorama,TextAnchor::CombatEscapeControl,"",0);
+        expect_rejected(panorama,RejectReason::InsufficientSupportedText,"insufficient_supported_text",
+            "A panorama label without ESC was accepted");
         auto red_map=boss;
         set(red_map,TextAnchor::RoundLabel,"回合",.95);
         red_map.phase_pill={};
@@ -450,6 +474,7 @@ void run_screen_rules_tests() {
             text_evidence("settlement_title",combat.text_at(TextAnchor::SettlementTitle)),
             text_evidence("settlement_level",combat.text_at(TextAnchor::SettlementLevel)),
             text_evidence("selected_attack_range",combat.text_at(TextAnchor::SelectedAttackRange)),
+            text_evidence("skill_target_prompt",combat.text_at(TextAnchor::SkillTargetPrompt)),
             text_evidence("tooltip_protection",combat.text_at(TextAnchor::TooltipProtection)),
             text_evidence("round_label",combat.text_at(TextAnchor::RoundLabel)),
             text_evidence("rest_phase",combat.text_at(TextAnchor::RestPhase)),
@@ -503,6 +528,7 @@ void run_screen_rules_tests() {
             text_evidence("settlement_title",rest.text_at(TextAnchor::SettlementTitle)),
             text_evidence("settlement_level",rest.text_at(TextAnchor::SettlementLevel)),
             text_evidence("selected_attack_range",rest.text_at(TextAnchor::SelectedAttackRange)),
+            text_evidence("skill_target_prompt",rest.text_at(TextAnchor::SkillTargetPrompt)),
             text_evidence("tooltip_protection",rest.text_at(TextAnchor::TooltipProtection)),
             text_evidence("round_label",rest.text_at(TextAnchor::RoundLabel)),
             text_evidence("rest_phase",rest.text_at(TextAnchor::RestPhase)),

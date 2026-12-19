@@ -146,6 +146,7 @@ struct CountdownCounts {
     int green_pixels=0;
     std::size_t glyph_runs=0;
     int first_ink_column=0, last_ink_column=0;
+    std::vector<std::pair<int,int>> runs;  // first and last ink column of each glyph run
 };
 CountdownCounts count_countdown_green(const Frame& digits) {
     CountdownCounts counts;
@@ -163,21 +164,44 @@ CountdownCounts count_countdown_green(const Frame& digits) {
         const bool column_has_ink=green_in_column>=2;
         if(column_has_ink) {
             if(counts.glyph_runs==0) counts.first_ink_column=x;
-            if(!previous) ++counts.glyph_runs;
+            if(!previous) { ++counts.glyph_runs; counts.runs.push_back({x,x}); }
             counts.last_ink_column=x;
+            counts.runs.back().second=x;
         }
         previous=column_has_ink;
     }
     return counts;
 }
 
+// The text model merges adjacent ones, reading 111 as 1. On the seven-segment countdown a one lights only the
+// right-hand segments, so its run is under half as wide as any other digit. The text is accepted only when it
+// equals the run pattern with each group of adjacent narrow runs collapsed to one 1; the ones are then restored.
+std::string expand_collapsed_ones(const std::string& text,const CountdownCounts& counts) {
+    constexpr int widest_one=19;  // ones measure 8-9 reference pixels, other digits 35-39
+    const auto is_one=[&](std::size_t run) { return counts.runs[run].second-counts.runs[run].first+1<=widest_one; };
+    std::string collapsed, expanded;
+    for(std::size_t run=0;run<counts.runs.size();++run) {
+        if(is_one(run)) {
+            if(run==0 || !is_one(run-1)) collapsed+='1';
+            expanded+='1';
+            continue;
+        }
+        if(collapsed.size()>=text.size() || text[collapsed.size()]=='1') return {};
+        expanded+=text[collapsed.size()];
+        collapsed+=text[collapsed.size()];
+    }
+    return collapsed==text ? expanded : std::string{};
+}
+
 TextObservation read_countdown(NeuralTextRecognizer& characters,const Frame& digits,const CountdownCounts& counts,int padding) {
     if(counts.glyph_runs==0) return {};
     // Tight crops dropped leading ones in three-digit development frames.
-    if(counts.glyph_runs==3) return characters.read(digits,0,0,digits.width,digits.height);
-    const int left=std::max(0,counts.first_ink_column-padding);
-    const int right=std::min(digits.width,counts.last_ink_column+1+padding);
-    return characters.read(digits,left,0,right-left,digits.height);
+    const int left=counts.glyph_runs==3 ? 0 : std::max(0,counts.first_ink_column-padding);
+    const int right=counts.glyph_runs==3 ? digits.width : std::min(digits.width,counts.last_ink_column+1+padding);
+    const auto whole=characters.read(digits,left,0,right-left,digits.height);
+    if(whole.text.size()>=counts.glyph_runs) return whole;
+    const auto expanded=expand_collapsed_ones(whole.text,counts);
+    return expanded.empty() ? whole : TextObservation{expanded,whole.confidence};
 }
 
 int count_transition_chevron_pixels(const ReferenceView& view) {
@@ -383,6 +407,8 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"boss_progress",{Anchor::Center,Dock::Top,690,28,94,44}},
     {"settlement_title",{Anchor::Left,Dock::Top,238,288,364,102}},
     {"settlement_level",{Anchor::Left,Dock::Top,310,226,170,50}},
+    {"skill_target_prompt",{Anchor::Center,Dock::Top,780,210,410,38}},
+    {"boss_view_label",{Anchor::Center,Dock::Bottom,920,1022,80,34}},
 });
 static_assert(text_regions.size()==static_cast<std::size_t>(TextAnchor::Count));
 }

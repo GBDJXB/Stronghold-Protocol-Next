@@ -73,7 +73,7 @@ const char* reason_name(SpecialView view) {
 const char* reason_name(OrdinaryReason reason) {
     static constexpr const char* names[]{
         "stable_rest_text_anchors","reviewed_combat_control_and_playfield_structure",
-        "boss_bar_combat_control_and_playfield_structure"
+        "boss_bar_combat_control_and_playfield_structure","boss_panorama_view_label"
     };
     return enum_name(reason,names);
 }
@@ -82,7 +82,7 @@ const char* reason_name(RejectReason reason) {
         "unsupported_dimensions","unsupported_loading_feedback","unsupported_reconnect_overlay",
         "unsupported_result_overlay","unsupported_selected_operator",
         "unsupported_goal_tooltip","unsupported_information_page",
-        "unsupported_combat_transition_animation","insufficient_supported_text"
+        "unsupported_combat_transition_animation","insufficient_supported_text","unsupported_skill_targeting"
     };
     return enum_name(reason,names);
 }
@@ -155,6 +155,10 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& attack_range=read(TextAnchor::SelectedAttackRange);
     if(attack_range.text=="攻击范围" && attack_range.confidence>=.95)
         return finish(Rejected{RejectReason::SelectedOperator});
+    // A dragged skill fires as soon as it is released over a valid target, with no confirmation step.
+    const auto& target_prompt=read(TextAnchor::SkillTargetPrompt);
+    if(target_prompt.confidence>=.9 && target_prompt.text.starts_with("请指向"))
+        return finish(Rejected{RejectReason::SkillTargeting});
     const auto& protection=read(TextAnchor::TooltipProtection);
     if(protection.text=="保护目标" && protection.confidence>=.95)
         return finish(Rejected{RejectReason::GoalTooltip});
@@ -176,9 +180,10 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         const auto& skill=observations.role_skill_headings[index];
         if(skill.text.empty()) continue;
         append_text_evidence(evidence,heading_names[index],skill);
+        // The skill name sits alone on its line. Enemy preview bullets also start with a bracketed name, but
+        // their description continues after it.
         const auto has_heading=[&](std::string_view open,std::string_view close) {
-            const auto end=skill.text.find(close,open.size());
-            return skill.text.starts_with(open) && end!=std::string::npos && end>open.size();
+            return skill.text.size()>open.size()+close.size() && skill.text.starts_with(open) && skill.text.ends_with(close);
         };
         if(skill.confidence>=.75 &&
            (has_heading("【","】") || has_heading("[","]")))
@@ -217,6 +222,9 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         if(!observations.countdown_present()) return finish(Rejected{RejectReason::CombatTransitionAnimation});
         if(combat_controls && visible_combat_structure(observations.combat_structure,evidence))
             return finish(BossCombat{});
+        const auto& view_label=read(TextAnchor::BossViewLabel);
+        if(escape.text=="ESC" && escape.confidence>=.95 && view_label.text=="全景" && view_label.confidence>=.95)
+            return finish(BossCombat{.panorama=true});
         return finish(Rejected{RejectReason::InsufficientSupportedText});
     }
     if(round_hud && (flare.bloom>=50 || flare.max_bright_row>=40 || chevrons || animated_pill ||

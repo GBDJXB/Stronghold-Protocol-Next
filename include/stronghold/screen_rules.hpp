@@ -7,18 +7,19 @@ enum class OutOfGameScreen {
     DifficultySelection, ProtocolEntry, MainMenu, SettlementCompleted, SettlementInterrupted
 };
 enum class SpecialView { CovenantOverlay, RoleSkillOverlay };
-enum class OrdinaryReason { RestAnchors, CombatStructure, BossCombatStructure };
+enum class OrdinaryReason { RestAnchors, CombatStructure, BossCombatStructure, BossPanorama };
 enum class RejectReason {
     UnsupportedDimensions, LoadingFeedback, ReconnectOverlay, ResultOverlay,
     SelectedOperator, GoalTooltip, InformationPage,
-    CombatTransitionAnimation, InsufficientSupportedText
+    CombatTransitionAnimation, InsufficientSupportedText, SkillTargeting
 };
 
 struct OutOfGame { OutOfGameScreen screen; };
 struct OrdinaryRest {};
 struct OrdinaryCombat {};
-// Combat with the boss health bar, which covers the round box.
-struct BossCombat {};
+// Combat with the boss health bar, which covers the round box. The panorama view of the boss map hides the
+// covenant bar, the view control and the deployment area, but keeps the bar, ESC and the countdown.
+struct BossCombat { bool panorama = false; };
 struct Special {
     SpecialView view;
 };
