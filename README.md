@@ -62,7 +62,7 @@ C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold
 
 ## 离线画面分析（有限支持）
 
-`build\x64\Release\stronghold-capture.exe analyze-archive --archive <存档目录> --maa-root <可信 MAA 安装绝对路径>` 使用本地 MAA PaddleOCR 神经模型与 ONNX Runtime，读取兼容原图并输出画面类别、文字证据、原始来源及模型/字典指纹。分析按实测的游戏布局规则（缩放取 min(宽/1920, 高/1080)，控件左/中/右与上/中/下停靠）读取各区域，支持宽高比 4:3 到 2558×1343、UI 缩放不低于 0.75 的画面（如 3840×2160、2560×1440、2048×1080、1920×1200、1920×1080、1600×900、1440×1080），要求游戏内「UI缩放设置」为 100、使用默认界面皮肤，见 [录制器数据包输入与参考布局](docs/arkocr-input.md)。当前支持主菜单、难度页、普通休整/战斗/战后等待，以及盟约详情浮层和角色技能浮层（special_in_game，special_view 为 covenant_overlay/role_skill_overlay）。普通局内读取回合、资金、阶段和剩余时间。完整信息页和作战结果层返回 unknown，加载分类尚不支持；证据不足画面返回 unknown。所有离线结果保持 historical。具体范围、保守映射、错误边界和开发 TDD 记录见 [画面分析](docs/screen-analysis.md)。
+`build\x64\Release\stronghold-capture.exe analyze-archive --archive <存档目录> --maa-root <可信 MAA 安装绝对路径>` 使用本地 MAA PaddleOCR 神经模型与 ONNX Runtime，读取兼容原图并输出画面类别、文字证据、原始来源及模型/字典指纹。分析按实测的游戏布局规则（缩放取 min(宽/1920, 高/1080)，控件左/中/右与上/中/下停靠）读取各区域，支持宽高比 4:3 到 2558×1343、UI 缩放不低于 0.75 的画面（如 3840×2160、2560×1440、2048×1080、1920×1200、1920×1080、1600×900、1440×1080），要求游戏内「UI缩放设置」为 100、使用默认界面皮肤，见 [录制器数据包输入与参考布局](docs/arkocr-input.md)。当前支持主菜单、难度页、普通休整/战斗/战后等待，以及盟约详情浮层和角色技能浮层（special_in_game，special_view 为 covenant_overlay/role_skill_overlay）。普通局内读取回合、资金、阶段和剩余时间。完整信息页和作战结果层返回 unknown，加载分类尚不支持；证据不足画面返回 unknown。所有离线结果保持 historical。分析进程会把自身降为低于正常优先级，批量并发时前台程序仍可优先获得 CPU。具体范围、保守映射、错误边界和开发 TDD 记录见 [画面分析](docs/screen-analysis.md)。
 
 运行时和模型来自显式指定的可信本地安装，项目不重新分发这些文件。局部检查仍为 `pwsh -File scripts/build.ps1 -TestRecognition`；真实开发正例通过文档列出的环境变量显式选入，默认不读取真实 captures。独立样本评估使用 `scripts/evaluate-recognition.ps1`，开发与验证的用途分离，未知拒识不充当 loading 分类成功。
 
