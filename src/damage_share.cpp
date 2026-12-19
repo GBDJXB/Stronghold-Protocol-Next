@@ -4,10 +4,11 @@
 #include <charconv>
 namespace stronghold {
 namespace {
-// 1920x1080 reference pixels, docked right and top like the countdown above the panel. Rows repeat every 118 px;
-// each percent line is centred near x 1741 and its name line, above the crop, is never read.
-constexpr int row_left=1680, row_width=118, first_row_top=396, row_pitch=118, row_height=26, max_rows=3;
-constexpr Region toggle_region{Anchor::Right,Dock::Top,1802,284,54,30};
+// 1920x1200 reference pixels, docked right and to the vertical middle: on 1920x1200 the panel sits 60 px lower
+// than on 16:9, where the two docks coincide. Rows repeat every 118 px; each percent line is centred near x 1741
+// and its name line, above the crop, is never read.
+constexpr int row_left=1680, row_width=118, first_row_top=456, row_pitch=118, row_height=26, max_rows=3;
+constexpr Region toggle_region{Anchor::Right,Dock::Middle,1802,344,54,30};
 // Measured on 2560x1440: the icon is 16-18 px wide with gaps of at most 1 px inside it and 5 px or more after it;
 // digits are 7-17 px and the percent sign 23-24 px.
 constexpr int icon_gap=2, min_icon_width=12, max_icon_width=22, max_digit_width=18, min_percent_width=19;
@@ -42,7 +43,7 @@ DamageShareColumns split_damage_share_columns(const std::vector<bool>& ink_colum
 }
 
 DamageShareInk damage_share_ink(const ReferenceView& view,int row) {
-    const auto crop=view.crop({Anchor::Right,Dock::Top,row_left,first_row_top+row*row_pitch,row_width,row_height});
+    const auto crop=view.crop({Anchor::Right,Dock::Middle,row_left,first_row_top+row*row_pitch,row_width,row_height});
     DamageShareInk ink;
     std::vector<int> column_pixels(static_cast<std::size_t>(crop.width));
     for(int y=0;y<crop.height;++y) for(int x=0;x<crop.width;++x)

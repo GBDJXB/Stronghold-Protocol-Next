@@ -66,7 +66,7 @@ void test_ink() {
         for(int row=y;row<y+height;++row) for(int column=x;column<x+width;++column)
             std::copy(color.begin(),color.end(),frame.rgb.begin()+(static_cast<std::ptrdiff_t>(row)*1920+column)*3);
     };
-    const int top=396+118;
+    const int top=456+118;
     fill(1703,top-30,80,20,{80,230,170});
     fill(1703,top+6,16,14,{255,255,255});
     fill(1726,top+4,7,19,{240,240,240});

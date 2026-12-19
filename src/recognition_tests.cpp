@@ -16,11 +16,13 @@
 namespace stronghold {
 namespace {
 void test_development_fields() {
-    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, maa[32768]{};
+    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, maa[32768]{};
     const bool has_win=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_WIN_PACKAGE",win_package,32768)!=0;
     const bool has_loss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_LOSS_PACKAGE",loss_package,32768)!=0;
     const bool has_resumed=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_RESUMED_PACKAGE",resumed_package,32768)!=0;
-    if(!has_win && !has_loss && !has_resumed) return;
+    // A 1920x1200 match with temporary 乌萨斯 layers and both boss fights.
+    const bool has_two_boss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_TWO_BOSS_PACKAGE",two_boss_package,32768)!=0;
+    if(!has_win && !has_loss && !has_resumed && !has_two_boss) return;
     if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
     OcrModels models(maa);
     struct CountdownSample { int frame_index, seconds; };
@@ -115,6 +117,33 @@ void test_development_fields() {
                 " changed: "+damage_share_json(observed.damage_share));
         }
         std::cout << "recognition: development damage share frames " << shares.size() << '/' << shares.size() << " passed\n";
+    }
+    if(has_two_boss) {
+        struct LayersSample { std::string name; std::optional<int> layers, with_temporary; bool operator==(const LayersSample&) const = default; };
+        const auto layers_at=[&](int frame_index) {
+            std::vector<LayersSample> read;
+            for(const auto& entry : analyze_capture(load_arkocr_frame(two_boss_package,frame_index),models).covenant_layers)
+                read.push_back({entry.name,entry.layers,entry.layers_with_temporary});
+            return read;
+        };
+        // In combat the 乌萨斯 total is orange; in the next rest it is white again. 助力 is the known gray-zero gap.
+        const std::vector<LayersSample> combat{{"乌萨斯",{},153},{"突袭",50,{}},{"灵巧",18,{}},{"聚合",0,{}},{"奥术",0,{}},
+            {"助力",{},{}},{"绝技",{},{}}};
+        if(layers_at(531)!=combat) throw Error("test_failed","Development temporary layers changed at frame 531");
+        if(layers_at(874)[0]!=LayersSample{"乌",{},{}}) throw Error("test_failed","A covered orange number was read at frame 874");
+        const auto hidden=analyze_capture(load_arkocr_frame(two_boss_package,911),models);
+        if(hidden.category!="ordinary_in_game" || hidden.round.reason!="round_hidden_question_marks")
+            throw Error("test_failed","The round hidden between the boss fights was not reported: "+hidden.round.reason);
+        // Both boss fights, docked to the vertical middle on 1920x1200.
+        const std::vector<std::pair<int,std::vector<std::optional<int>>>> shares{{861,{}},{894,{27,20,20}},{1006,{15,12,5}}};
+        for(const auto& [frame_index,expected] : shares) {
+            const auto observed=analyze_capture(load_arkocr_frame(two_boss_package,frame_index),models);
+            std::vector<std::optional<int>> read;
+            for(const auto& row : observed.damage_share) read.push_back(row.percent);
+            if(read!=expected) throw Error("test_failed","Development damage share frame "+std::to_string(frame_index)+
+                " changed: "+damage_share_json(observed.damage_share));
+        }
+        std::cout << "recognition: development two-boss package temporary layers, hidden round and damage share passed\n";
     }
     std::cout << "recognition: development stage frames "
         << stage_checks-stage_failures << '/' << stage_checks << " passed\n";
@@ -425,8 +454,9 @@ int run_recognition_tests() {
         synthetic.remaining_time={"recognized",47,.99,"synthetic_fixture","47",std::string(64,'c'),std::string(64,'d')};
         synthetic.covenant_bar=classify_covenant_bar({{570.0710823,690.1,810.05,930.6,1049.95,1169.9,1289.9},false,true});
         for(const double center : synthetic.covenant_bar.rings.full_centers)
-            synthetic.covenant_layers.push_back({center,"盟约",.9871234567,{},"",0,CovenantLayersReason::NoCount});
-        synthetic.covenant_layers[1]={690.1,"奥术",.99,264,"264",.98,CovenantLayersReason::CountDigits};
+            synthetic.covenant_layers.push_back({center,"盟约",.9871234567,{},{},"",0,CovenantLayersReason::NoCount});
+        synthetic.covenant_layers[1]={690.1,"奥术",.99,264,{},"264",.98,CovenantLayersReason::CountDigits};
+        synthetic.covenant_layers[2]={810.05,"乌萨斯",.99,{},175,"175",.97,CovenantLayersReason::TemporaryDigits};
         synthetic.damage_share={{18,"18",.99,DamageShareReason::PercentDigits},{{},"o",.989,DamageShareReason::UnreadablePercent}};
         const auto record_file=save_state_record(synthetic,root / L"states");
         const auto state=load_state_record(record_file);
@@ -573,6 +603,11 @@ int run_recognition_tests() {
         bad_state("\"reason\":\"count_digits\"","\"reason\":\"unsupported\"","state_invalid");
         bad_state("\"covenant_layers\":[{\"center\":570.0710823","\"covenant_layers\":[{\"center\":571","state_invalid");
         bad_state("\"name_confidence\":0.99,","\"name_confidence\":1.5,","state_invalid");
+        bad_state("\"layers\":null,\"layers_with_temporary\":175","\"layers\":175,\"layers_with_temporary\":175","state_invalid");
+        bad_state("\"layers\":null,\"layers_with_temporary\":175","\"layers\":null","state_invalid");
+        bad_state("\"layers_with_temporary\":175","\"layers_with_temporary\":176","state_invalid");
+        bad_state("\"layers\":264,","\"layers\":264,\"layers_with_temporary\":264,","state_invalid");
+        bad_state("\"reason\":\"temporary_digits\"","\"reason\":\"temporary_count_not_supported\"","state_invalid");
         {
             // Records of recognizer v12 to v16 have the bar without layers.
             auto content=original_state;

@@ -202,29 +202,36 @@ void test_layers() {
         return parse_covenant_layers(570,name,ink,count);
     };
     const TextObservation name{"奥术",.95};
-    const CovenantCountInk two{{},80,0,2,false};
-    const auto expect_layers=[&](const CovenantLayers& result,std::optional<int> layers,CovenantLayersReason reason,const char* label) {
-        expect(result.layers==layers && result.reason==reason && result.center==570,std::string("Covenant layers: ")+label);
+    const CovenantCountInk two{{},80,false,0,2,false};
+    const CovenantCountInk orange_three{{},180,true,0,3,false};
+    const auto expect_layers=[&](const CovenantLayers& result,std::optional<int> layers,CovenantLayersReason reason,const char* label,
+                                 std::optional<int> with_temporary={}) {
+        expect(result.layers==layers && result.layers_with_temporary==with_temporary && result.reason==reason && result.center==570,
+               std::string("Covenant layers: ")+label);
     };
     using Reason=CovenantLayersReason;
     expect_layers(parse(name,two,{"35",.95}),35,Reason::CountDigits,"two digits");
-    expect_layers(parse(name,{{},80,0,1,false},{"0",.95}),0,Reason::CountDigits,"zero is a count");
-    expect_layers(parse(name,{{},200,0,3,false},{"264",.95}),264,Reason::CountDigits,"three digits");
+    expect_layers(parse(name,{{},80,false,0,1,false},{"0",.95}),0,Reason::CountDigits,"zero is a count");
+    expect_layers(parse(name,{{},200,false,0,3,false},{"264",.95}),264,Reason::CountDigits,"three digits");
     expect_layers(parse({"奥术",.949},two,{"35",.99}),{},Reason::UnreadableName,"a count without a sure name");
     expect_layers(parse({"V奥术",.99},two,{"35",.99}),{},Reason::UnreadableName,"a letter in the name");
     expect_layers(parse({"奥术，",.99},two,{"35",.99}),{},Reason::UnreadableName,"punctuation in the name");
     expect_layers(parse(name,{},{}),{},Reason::NoCount,"no number is not zero");
-    expect_layers(parse(name,{{},0,10,0,false},{}),{},Reason::TemporaryCount,"an orange number alone");
-    expect_layers(parse(name,{{},80,10,2,false},{"35",.99}),{},Reason::TemporaryCount,"an orange number beside a white one");
+    expect_layers(parse(name,orange_three,{"175",.99}),{},Reason::TemporaryDigits,"an orange number is not a permanent count",175);
+    expect_layers(parse(name,orange_three,{"17",.99}),{},Reason::UnreadableCount,"an orange number that dropped a digit");
+    expect_layers(parse(name,orange_three,{"175",.949}),{},Reason::UnreadableCount,"an unsure orange number");
+    expect_layers(parse(name,{{},180,true,10,3,false},{"175",.99}),{},Reason::UnreadableCount,"an orange number with white ink");
+    expect_layers(parse(name,{{},80,false,10,2,false},{"35",.99}),{},Reason::UnreadableCount,"a white number with orange ink");
+    expect_layers(parse(name,{{},0,false,10,0,false},{}),{},Reason::UnreadableCount,"stray orange ink is not a missing number");
     expect_layers(parse(name,two,{"35",.949}),{},Reason::UnreadableCount,"low confidence");
     expect_layers(parse(name,two,{"3",.99}),{},Reason::UnreadableCount,"a dropped digit");
     expect_layers(parse(name,two,{"3A",.99}),{},Reason::UnreadableCount,"a letter");
     expect_layers(parse(name,two,{"05",.99}),{},Reason::UnreadableCount,"a leading zero");
-    expect_layers(parse(name,{{},80,0,2,true},{"35",.99}),{},Reason::UnreadableCount,"ink cut off at the edge");
-    expect_layers(parse(name,{{},80,0,2,false,1.5},{"35",.99}),35,Reason::CountDigits,"a centered number");
-    expect_layers(parse(name,{{},80,0,2,false,3},{"35",.99}),{},Reason::UnreadableCount,"a number that lost its first digit");
+    expect_layers(parse(name,{{},80,false,0,2,true},{"35",.99}),{},Reason::UnreadableCount,"ink cut off at the edge");
+    expect_layers(parse(name,{{},80,false,0,2,false,1.5},{"35",.99}),35,Reason::CountDigits,"a centered number");
+    expect_layers(parse(name,{{},80,false,0,2,false,3},{"35",.99}),{},Reason::UnreadableCount,"a number that lost its first digit");
 
-    // Two light strokes over a cyan ring, one gray stroke pixel and one orange block.
+    // Two light strokes over a cyan ring, one gray stroke pixel, then orange strokes.
     Frame frame{1920,1200,std::vector<std::uint8_t>(1920*1200*3)};
     const auto fill=[&](int x,int y,int width,int height,std::array<std::uint8_t,3> color) {
         for(int row=y;row<y+height;++row) for(int column=x;column<x+width;++column)
@@ -235,16 +242,23 @@ void test_layers() {
     fill(572,152,3,12,{182,182,182});
     fill(580,152,3,12,{120,118,116});
     const auto ink=covenant_count_ink(ReferenceView(frame),570.2);
-    expect(ink.pixels==72 && ink.glyph_runs==2 && ink.orange_pixels==0 && !ink.touches_edge,"Covenant count ink isolation");
+    expect(ink.pixels==72 && ink.glyph_runs==2 && !ink.temporary && ink.other_pixels==0 && !ink.touches_edge,
+           "Covenant count ink isolation");
     expect(std::abs(ink.offset-(-3.7))<1e-9,"Covenant count ink offset");
     expect(covenant_count_ink(ReferenceView(frame),566.5).offset==0,"Covenant count ink is centered");
-    fill(584,152,3,12,{240,150,40});
-    expect(covenant_count_ink(ReferenceView(frame),570.2).orange_pixels==36,"Covenant orange ink");
     fill(584,152,3,12,{200,176,160});
-    expect(covenant_count_ink(ReferenceView(frame),570.2).orange_pixels==36,"Covenant pale orange ink");
+    expect(covenant_count_ink(ReferenceView(frame),570.2).other_pixels==36,"Covenant pale orange ink");
     fill(584,152,3,12,{0,0,0});
     fill(572,149,3,3,{182,182,182});
     expect(covenant_count_ink(ReferenceView(frame),570.2).touches_edge,"Covenant ink at the top edge");
+    fill(572,149,3,3,{0,220,170});
+    // The same strokes in the measured orange: the glyphs come from the orange ink alone.
+    fill(558,152,3,12,{205,200,22});
+    fill(572,152,3,12,{220,195,10});
+    const auto orange=covenant_count_ink(ReferenceView(frame),570.2);
+    expect(orange.temporary && orange.pixels==72 && orange.glyph_runs==2 && orange.other_pixels==0,"Covenant orange ink isolation");
+    fill(584,152,3,12,{255,255,255});
+    expect(covenant_count_ink(ReferenceView(frame),570.2).other_pixels==36,"Covenant white ink beside an orange number");
     std::cout << "recognition: covenant layers parsing and number ink passed\n";
 }
 }

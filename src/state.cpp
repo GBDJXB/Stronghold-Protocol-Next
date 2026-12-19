@@ -108,8 +108,8 @@ void validate_covenant_bar(const CovenantBarObservation& bar,const std::string& 
     if(bar.alignment!=expected.alignment) invalid("covenant_bar.alignment");
     if(bar.lattice_x!=expected.lattice_x) invalid("covenant_bar.lattice_x");
 }
-constexpr std::array covenant_layers_reasons{CovenantLayersReason::CountDigits,CovenantLayersReason::UnreadableName,
-    CovenantLayersReason::NoCount,CovenantLayersReason::TemporaryCount,CovenantLayersReason::UnreadableCount};
+constexpr std::array covenant_layers_reasons{CovenantLayersReason::CountDigits,CovenantLayersReason::TemporaryDigits,
+    CovenantLayersReason::UnreadableName,CovenantLayersReason::NoCount,CovenantLayersReason::UnreadableCount};
 void validate_covenant_layers(const std::vector<CovenantLayers>& layers,const CovenantRingRow& rings) {
     // Records saved before recognizer v17 have rings but no layers.
     if(layers.empty()) return;
@@ -119,8 +119,13 @@ void validate_covenant_layers(const std::vector<CovenantLayers>& layers,const Co
         if(entry.center!=rings.full_centers[i]) invalid("covenant_layers.center");
         for(const double confidence : {entry.name_confidence,entry.count_confidence})
             if(!std::isfinite(confidence)||confidence<0||confidence>1) invalid("covenant_layers.confidence");
-        const bool recognized=entry.reason==CovenantLayersReason::CountDigits;
-        if(recognized!=entry.layers.has_value()||(recognized&&(*entry.layers<0||*entry.layers>999||std::to_string(*entry.layers)!=entry.count_text||entry.name.empty()))) invalid("covenant_layers.layers");
+        // At most one of the two counts is read, and only with its own reason.
+        const auto check=[&](const std::optional<int>& value,CovenantLayersReason reason,const char* field) {
+            const bool recognized=entry.reason==reason;
+            if(recognized!=value.has_value()||(recognized&&(*value<0||*value>999||std::to_string(*value)!=entry.count_text||entry.name.empty()))) invalid(field);
+        };
+        check(entry.layers,CovenantLayersReason::CountDigits,"covenant_layers.layers");
+        check(entry.layers_with_temporary,CovenantLayersReason::TemporaryDigits,"covenant_layers.layers_with_temporary");
     }
 }
 void validate_damage_share(const std::vector<DamageShare>& rows,const std::string& category) {
@@ -237,14 +242,17 @@ std::vector<CovenantLayers> read_covenant_layers(const JsonObject& o,const Coven
     for(auto item:member(o,"covenant_layers",JsonValueType::Array).GetArray()) {
         if(item.ValueType()!=JsonValueType::Object) invalid("covenant_layers");
         const auto entry=item.GetObject();
-        CovenantLayers layers{number(entry,"center"),text(entry,"name"),number(entry,"name_confidence"),{},
+        CovenantLayers layers{number(entry,"center"),text(entry,"name"),number(entry,"name_confidence"),{},{},
             text(entry,"count_text"),number(entry,"count_confidence")};
+        const auto count=[&](const char* field) {
+            const auto value=number(entry,field);
+            if(std::trunc(value)!=value||value<0||value>INT_MAX) invalid((std::string("covenant_layers.")+field).c_str());
+            return static_cast<int>(value);
+        };
         if(!entry.HasKey(L"layers")) invalid("covenant_layers.layers");
-        if(entry.GetNamedValue(L"layers").ValueType()!=JsonValueType::Null) {
-            const auto value=number(entry,"layers");
-            if(std::trunc(value)!=value||value<0||value>INT_MAX) invalid("covenant_layers.layers");
-            layers.layers=static_cast<int>(value);
-        }
+        if(entry.GetNamedValue(L"layers").ValueType()!=JsonValueType::Null) layers.layers=count("layers");
+        // Written only when read, so records from before recognizer v20 keep their bytes.
+        if(entry.HasKey(L"layers_with_temporary")) layers.layers_with_temporary=count("layers_with_temporary");
         const auto reason=text(entry,"reason");
         const auto known=std::find_if(covenant_layers_reasons.begin(),covenant_layers_reasons.end(),[&](auto value){return reason==reason_name(value);});
         if(known==covenant_layers_reasons.end()) invalid("covenant_layers.reason");
