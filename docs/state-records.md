@@ -41,10 +41,11 @@
 | `center` | 圆环中心，与 `full_centers` 中的值相同 |
 | `name`、`name_confidence` | 圆环下方名称的原始读数和置信度 |
 | `layers` | 永久层数；没有读出时为 `null` |
+| `layers_with_temporary` | 橘黄色数字表示的永久与临时层数之和；只在读出时写入 |
 | `count_text`、`count_confidence` | 数字的原始读数和置信度 |
-| `reason` | `count_digits`、`unreadable_name`、`no_count`、`temporary_count_not_supported` 或 `unreadable_count` |
+| `reason` | `count_digits`、`temporary_digits`、`unreadable_name`、`no_count` 或 `unreadable_count` |
 
-`layers` 非空当且仅当 `reason` 为 `count_digits`，此时它必须在 0–999 内并与 `count_text` 一致。名称使用画面分类的通用模型，数字使用与 `round` 相同的字符模型，因此不重复保存模型 SHA256。识别器 v17 之前保存的记录没有该字段，重读时为空数组；字段存在时，项数必须等于圆环数。
+`layers` 非空当且仅当 `reason` 为 `count_digits`，`layers_with_temporary` 存在当且仅当 `reason` 为 `temporary_digits`。两者最多一个有值，有值时必须在 0–999 内并与 `count_text` 一致。识别器 v20 之前的记录没有 `layers_with_temporary`，写回时字节不变；v19 的 `temporary_count_not_supported` 已删除，带这个原因的记录读入时拒绝。名称使用画面分类的通用模型，数字使用与 `round` 相同的字符模型，因此不重复保存模型 SHA256。识别器 v17 之前保存的记录没有该字段，重读时为空数组；字段存在时，项数必须等于圆环数。
 
 `damage_share` 是数组，按面板从上到下的顺序记录首领战输出占比面板的每一行，最多三行。只有普通局内画面可以带这个字段：
 
