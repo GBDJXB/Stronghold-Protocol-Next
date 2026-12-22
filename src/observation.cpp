@@ -145,25 +145,27 @@ int count_boss_bar_red(const ReferenceView& view) {
     return red;
 }
 struct CountdownCounts {
-    int green_pixels=0;
+    int pixels=0;
     std::size_t glyph_runs=0;
     int first_ink_column=0, last_ink_column=0;
     std::vector<std::pair<int,int>> runs;  // first and last ink column of each glyph run
 };
-CountdownCounts count_countdown_green(const Frame& digits) {
+// The digits' saturated core is near RGB (0,255,197). Transition chevrons are dimmer.
+bool countdown_green(int r,int g,int b) { return r<=45 && g>=205 && b>=150 && b<=216 && g-b>=30; }
+// Near RGB (239,84,17). No other development frame has more than 59 such pixels in the digit crop.
+bool countdown_orange(int r,int g,int b) { return r>=215 && g>=60 && g<=115 && b<=50; }
+CountdownCounts count_countdown(const Frame& digits,bool (*is_ink)(int,int,int)) {
     CountdownCounts counts;
     bool previous=false;
     for(int x=0;x<digits.width;++x) {
-        int green_in_column=0;
+        int ink_in_column=0;
         for(int y=0;y<digits.height;++y) {
             const auto offset=(static_cast<std::size_t>(y)*digits.width+x)*3;
-            const int r=digits.rgb[offset],g=digits.rgb[offset+1],b=digits.rgb[offset+2];
-            // The digits' saturated core is near RGB (0,255,197). Transition chevrons are dimmer.
-            if(r<=45 && g>=205 && b>=150 && b<=216 && g-b>=30) ++green_in_column;
+            if(is_ink(digits.rgb[offset],digits.rgb[offset+1],digits.rgb[offset+2])) ++ink_in_column;
         }
-        counts.green_pixels+=green_in_column;
-        // A single green pixel can be JPEG noise rather than part of a glyph.
-        const bool column_has_ink=green_in_column>=2;
+        counts.pixels+=ink_in_column;
+        // A single matching pixel can be JPEG noise rather than part of a glyph.
+        const bool column_has_ink=ink_in_column>=2;
         if(column_has_ink) {
             if(counts.glyph_runs==0) counts.first_ink_column=x;
             if(!previous) { ++counts.glyph_runs; counts.runs.push_back({x,x}); }
@@ -443,8 +445,13 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     result.tv_timer=characters.read(face,0,0,face.width,face.height);
     // The digit crop ends above the COUNTDOWN caption and left of the gauge.
     const auto countdown=view.crop({Anchor::Right,Dock::Top,1641,33,151,79});
-    const auto countdown_counts=count_countdown_green(countdown);
-    result.countdown_green_pixels=countdown_counts.green_pixels;
+    auto countdown_counts=count_countdown(countdown,countdown_green);
+    result.countdown_green_pixels=countdown_counts.pixels;
+    if(!result.countdown_present()) {
+        const auto orange=count_countdown(countdown,countdown_orange);
+        result.countdown_orange_pixels=orange.pixels;
+        if(result.countdown_present()) countdown_counts=orange;
+    }
     result.countdown_glyph_runs=countdown_counts.glyph_runs;
     constexpr int countdown_ocr_padding=7;
     if(result.countdown_present())

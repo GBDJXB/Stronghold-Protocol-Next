@@ -303,6 +303,8 @@ ParsedFields parse_combat(const ScreenObservations& observations,Field<int> roun
 
     const auto& timer=append_text_evidence(fields.evidence,"tv_timer_quad",observations.tv_timer);
     fields.evidence.push_back("countdown_green_pixels="+std::to_string(observations.countdown_green_pixels));
+    if(observations.countdown_orange_pixels>0)
+        fields.evidence.push_back("countdown_orange_pixels="+std::to_string(observations.countdown_orange_pixels));
     const auto& countdown=append_text_evidence(fields.evidence,"countdown_digits",observations.countdown_digits);
     if(observations.countdown_present()) {
         static const std::regex countdown_pattern("[0-9]{1,3}");

@@ -90,7 +90,7 @@ void test_development_fields() {
         {604,"unknown","insufficient_supported_text",{}},{711,"unknown","insufficient_supported_text",{}},
         {137,"special_in_game","role_skill_panel_heading",{}},{714,"special_in_game","role_skill_panel_heading",{}},
         {390,"unknown","unsupported_skill_targeting",{}},{750,"ordinary_in_game","boss_panorama_view_label",{}}};
-    constexpr CountdownSample dark_samples[]={{89,45},{460,91},{464,83},{479,53}};
+    constexpr CountdownSample dark_samples[]={{89,45},{460,91},{464,83},{479,53},{501,9},{505,1},{506,0}};
     constexpr StageSample dark_stages[]={{314,false},{482,false}};
     const std::vector<ScreenSample> dark_screens{
         {283,"special_in_game","covenant_panel_activation",{}},{394,"special_in_game","covenant_panel_activation",{}},
@@ -168,6 +168,11 @@ void test_development_fields() {
         std::cout << "recognition: development damage share frames " << shares.size() << '/' << shares.size() << " passed\n";
     }
     if(has_two_boss) {
+        for(const auto& [frame_index,seconds] : {std::pair{1031,8},std::pair{1035,0}}) {
+            const auto observed=analyze_capture(load_arkocr_frame(two_boss_package,frame_index),models);
+            if(observed.reason!="boss_panorama_view_label" || observed.remaining_time.value!=seconds)
+                throw Error("test_failed","The orange countdown of a boss fight was not read at frame "+std::to_string(frame_index));
+        }
         struct LayersSample { std::string name; std::optional<int> layers, with_temporary; bool operator==(const LayersSample&) const = default; };
         const auto layers_at=[&](int frame_index) {
             std::vector<LayersSample> read;
