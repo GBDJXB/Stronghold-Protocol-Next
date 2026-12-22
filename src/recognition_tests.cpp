@@ -49,7 +49,7 @@ void test_parallel_reads() {
 }
 
 void test_development_fields() {
-    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, dark_package[32768]{}, maa[32768]{};
+    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, dark_package[32768]{}, squad_package[32768]{}, maa[32768]{};
     const bool has_win=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_WIN_PACKAGE",win_package,32768)!=0;
     const bool has_loss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_LOSS_PACKAGE",loss_package,32768)!=0;
     const bool has_resumed=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_RESUMED_PACKAGE",resumed_package,32768)!=0;
@@ -57,7 +57,9 @@ void test_development_fields() {
     const bool has_two_boss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_TWO_BOSS_PACKAGE",two_boss_package,32768)!=0;
     // A loss on a dark map, with covenant panels open in rest and closing in combat.
     const bool has_dark=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_DARK_PACKAGE",dark_package,32768)!=0;
-    if(!has_win && !has_loss && !has_resumed && !has_two_boss && !has_dark) return;
+    // The custom squad pages outside a match.
+    const bool has_squad=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_SQUAD_PACKAGE",squad_package,32768)!=0;
+    if(!has_win && !has_loss && !has_resumed && !has_two_boss && !has_dark && !has_squad) return;
     if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
     OcrModels models(maa);
     struct CountdownSample { int frame_index, seconds; };
@@ -152,6 +154,15 @@ void test_development_fields() {
     }
     if(has_win) check_package(win_package,"win package",win_samples,win_stages,win_screens);
     if(has_dark) check_package(dark_package,"dark package",dark_samples,dark_stages,dark_screens);
+    if(has_squad) {
+        const std::vector<ScreenSample> squad_screens{
+            {43,"out_of_game","custom_squad_overview",{}},{50,"out_of_game","custom_squad_overview",{}},
+            {44,"out_of_game","custom_squad_slots",{}},{62,"out_of_game","custom_squad_slots",{}},
+            {45,"out_of_game","custom_squad_operators",{}},{47,"out_of_game","custom_squad_operators",{}},
+            {5,"unknown","insufficient_supported_text",{}},{49,"unknown","unsupported_loading_feedback",{}},
+            {42,"out_of_game","protocol_entry_text_anchors",{}}};
+        check_package(squad_package,"squad package",std::array<CountdownSample,0>{},std::array<StageSample,0>{},squad_screens);
+    }
     if(has_loss) check_package(loss_package,"loss package",loss_samples,loss_stages,loss_screens);
     if(has_resumed) {
         check_package(resumed_package,"resumed package",resumed_samples,resumed_stages,resumed_screens);

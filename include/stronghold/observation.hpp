@@ -27,7 +27,8 @@ enum class TextAnchor {
     ResultOverlay, ResultSubtitle, SelectedAttackRange, TooltipProtection,
     RoundLabel, RestPhase, Ready, Refresh,
     ShopClose, CombatEscapeControl, CombatViewControl, CombatPhaseAnimation,
-    WaitingPhase, BossProgress, SettlementTitle, SettlementLevel, SkillTargetPrompt, BossViewLabel, Count
+    WaitingPhase, BossProgress, SettlementTitle, SettlementLevel, SkillTargetPrompt, BossViewLabel,
+    CustomSquadTab, CustomSquadSlotsTitle, CustomSquadOperatorsHint, Count
 };
 const char* text_anchor_name(TextAnchor anchor);
 

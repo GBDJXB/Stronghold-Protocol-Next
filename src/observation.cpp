@@ -413,6 +413,10 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"settlement_level",{Anchor::Left,Dock::Top,310,226,170,50}},
     {"skill_target_prompt",{Anchor::Center,Dock::Top,780,210,410,38}},
     {"boss_view_label",{Anchor::Center,Dock::Bottom,920,1022,80,34}},
+    // Measured at 16:9 only, where the vertical dock makes no difference.
+    {"custom_squad_tab",{Anchor::Left,Dock::Top,575,24,130,40}},
+    {"custom_squad_slots_title",{Anchor::Center,Dock::Middle,815,190,345,60}},
+    {"custom_squad_operators_hint",{Anchor::Right,Dock::Top,1235,62,360,42}},
 });
 static_assert(text_regions.size()==static_cast<std::size_t>(TextAnchor::Count));
 }
