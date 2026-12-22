@@ -101,16 +101,20 @@ CovenantLayers parse_covenant_layers(double center,const TextObservation& name,
 }
 
 std::vector<CovenantLayers> read_covenant_layers(const ReferenceView& view,const CovenantRingRow& rings,OcrModels& models) {
-    std::vector<CovenantLayers> result;
-    for(const double center : rings.full_centers) {
+    std::vector<CovenantLayers> result(rings.full_centers.size());
+    if(result.empty()) return result;
+    auto& general=models.general();
+    auto& characters=models.characters();
+    models.for_each_read(result.size(),[&](std::size_t index) {
+        const double center=rings.full_centers[index];
         const auto x=static_cast<int>(std::lround(center))-name_half_width;
         const auto caption=view.crop({Anchor::Center,Dock::Top,x,name_top,2*name_half_width,name_height});
-        const auto name=models.general().read(caption,0,0,caption.width,caption.height);
+        const auto name=general.read(caption,0,0,caption.width,caption.height);
         const auto ink=covenant_count_ink(view,center);
         const auto count=ink.pixels==0 ? TextObservation{} :
-            models.characters().read(ink.glyphs,0,0,ink.glyphs.width,ink.glyphs.height);
-        result.push_back(parse_covenant_layers(center,name,ink,count));
-    }
+            characters.read(ink.glyphs,0,0,ink.glyphs.width,ink.glyphs.height);
+        result[index]=parse_covenant_layers(center,name,ink,count);
+    });
     return result;
 }
 

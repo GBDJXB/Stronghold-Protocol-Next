@@ -422,8 +422,9 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     auto& general=models.general();
     result.runtime_version=general.runtime_version;
     result.general_model={general.model_sha256,general.dictionary_sha256};
-    for(std::size_t index=0;index<text_regions.size();++index)
+    models.for_each_read(text_regions.size(),[&](std::size_t index) {
         result.text[index]=read_crop(general,view,text_regions[index].region);
+    });
     result.covenant_activation=read_covenant_activation(view,general);
     result.role_skill_headings=read_role_skill_headings(view,general);
     result.combat_structure=count_combat_structure(view);
