@@ -4,8 +4,10 @@
 #include <bcrypt.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -95,7 +97,26 @@ NeuralTextRecognizer::NeuralTextRecognizer(const fs::path& maa_root, TextModel s
     p.check(p.api->CreateCpuMemoryInfo(OrtArenaAllocator,OrtMemTypeDefault,&p.memory));
 }
 NeuralTextRecognizer::~NeuralTextRecognizer()=default;
-OcrModels::OcrModels(fs::path root):maa_root(std::move(root)) {}
+OcrModels::OcrModels(fs::path root,int reads):maa_root(std::move(root)),parallel_reads(reads) {
+    if(reads<1) throw Error("invalid_argument","Parallel OCR reads must be positive");
+}
+void OcrModels::for_each_read(std::size_t count,const std::function<void(std::size_t)>& read) const {
+    std::atomic<std::size_t> next{0};
+    const auto work=[&] {
+        try {
+            for(std::size_t index;(index=next++)<count;) read(index);
+        } catch(...) {
+            next=count;
+            throw;
+        }
+    };
+    // Destroyed before the state above: an async future waits for its task even when this thread throws.
+    std::vector<std::future<void>> helpers;
+    const auto workers=std::min(count,static_cast<std::size_t>(parallel_reads));
+    for(std::size_t helper=1;helper<workers;++helper) helpers.push_back(std::async(std::launch::async,work));
+    work();
+    for(auto& helper : helpers) helper.get();
+}
 NeuralTextRecognizer& OcrModels::general() {
     if(!general_model) general_model=std::make_unique<NeuralTextRecognizer>(maa_root);
     return *general_model;

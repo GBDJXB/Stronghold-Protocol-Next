@@ -4,9 +4,13 @@
 #include "stronghold/observation.hpp"
 #include "stronghold/state.hpp"
 #include <cstdlib>
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <barrier>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
 #include <Windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -15,6 +19,35 @@
 
 namespace stronghold {
 namespace {
+void test_parallel_reads() {
+    for(const int parallel_reads : {1,4}) {
+        const OcrModels models({},parallel_reads);
+        for(const std::size_t count : {0,1,3,50}) {
+            std::vector<std::atomic<int>> calls(count);
+            models.for_each_read(count,[&](std::size_t index){++calls[index];});
+            if(!std::all_of(calls.begin(),calls.end(),[](const auto& n){return n==1;}))
+                throw Error("test_failed","Parallel reads did not visit every index once");
+        }
+        std::atomic<int> active{0};
+        bool rethrown=false;
+        try {
+            models.for_each_read(50,[&](std::size_t index) {
+                ++active;
+                if(index==7) { --active; throw Error("synthetic_read","read failed"); }
+                --active;
+            });
+        } catch(const Error& e) { rethrown=e.code=="synthetic_read"; }
+        if(!rethrown || active!=0) throw Error("test_failed","Parallel reads lost a failure or left a read running");
+    }
+    // Each call waits for the other three, so this finishes only when four reads run at once.
+    std::barrier meet(4);
+    OcrModels({},4).for_each_read(4,[&](std::size_t){meet.arrive_and_wait();});
+    bool rejected=false;
+    try { OcrModels({},0); } catch(const Error& e) { rejected=e.code=="invalid_argument"; }
+    if(!rejected) throw Error("test_failed","Zero parallel reads was accepted");
+    std::cout << "recognition: parallel reads visit, overlap and failure passed\n";
+}
+
 void test_development_fields() {
     wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, maa[32768]{};
     const bool has_win=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_WIN_PACKAGE",win_package,32768)!=0;
@@ -101,6 +134,11 @@ void test_development_fields() {
         for(const auto& entry : observed.covenant_layers) read.emplace_back(entry.name,entry.layers);
         if(read!=expected) throw Error("test_failed","Development covenant layers changed: "+covenant_layers_json(observed.covenant_layers));
         std::cout << "recognition: development covenant layers passed\n";
+        OcrModels parallel(maa,4);
+        const auto together=analyze_capture(load_arkocr_frame(win_package,499),parallel);
+        if(together.evidence!=observed.evidence || together.covenant_layers!=observed.covenant_layers)
+            throw Error("test_failed","Parallel reads changed the development boss frame");
+        std::cout << "recognition: development parallel reads match serial reads passed\n";
     }
     if(has_win) check_package(win_package,"win package",win_samples,win_stages,win_screens);
     if(has_loss) check_package(loss_package,"loss package",loss_samples,loss_stages,loss_screens);
@@ -331,6 +369,7 @@ void run_covenant_bar_tests();
 void run_damage_share_tests();
 int run_recognition_tests() {
     try {
+        test_parallel_reads();
         test_development_fields();
         run_screen_rules_tests();
         run_covenant_bar_tests();
