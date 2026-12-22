@@ -78,6 +78,8 @@ C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold
 
 比较以退出码和 stdout 字节为准。全部一致时返回 0；有变化时返回 1，并逐个列出变化样本及其顶层字段；参数或环境错误，或基线输出的 SHA-256 与记录不符时返回 2。`-DatasetDirectory` 是数组参数，`pwsh -File` 无法传入多个值，所以要在 pwsh 会话中用 `&` 调用。
 
+用录制器开发数据包检验和改进识别器时，使用 `scripts/package_dev.py`。它有四个子命令：`analyze`（全量识别与状态重放）、`sheets`（缩略图）、`score`（与逐帧标签比对）、`regress`（新旧两个 exe 的差异）。读取数据包前，脚本先按本地的开发/验收登记做检查，拒绝未登记的包，也拒绝在开发用途下读取验收包。步骤见项目技能 `.claude/skills/package-dev-run/SKILL.md`。
+
 整体识别验收（#1）尚未通过。最近一次冻结评分（识别器 v10，2026-12-07，两个未参与调参的录制器数据包）中，被接受为普通局内的画面，回合、资金和剩余时间没有误读；画面分类误判 3 帧，其中两帧地形说明浮层被接受为普通战斗，一帧淡出过渡被判为局外。见[验证记录](docs/arkocr-input.md#验证记录2026-12-07)。更早的 v7 独立评估见[该报告](docs/ticket02-isolated-v7-validation-20261116.md)。分类成功不代表字段正确，阶段、时间和资金不会以旧值补齐。
 
 历史状态持久化与重新读取见 [docs/state-records.md](docs/state-records.md)。`analyze-archive` 加 `--state-output <目录>` 保存 schema 3 状态记录；schema 1 和 2 的旧记录不再读取。
