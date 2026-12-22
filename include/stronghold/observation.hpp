@@ -33,6 +33,8 @@ const char* text_anchor_name(TextAnchor anchor);
 
 struct CombatStructureCounts {
     int return_red = 0, counter_white = 0, view_ring = 0, visible_regions = 0;
+    // Playfield regions with visible contrast but too dark to count as visible_regions.
+    int dark_regions = 0;
 };
 struct TransitionFlareCounts {
     int bloom = 0, max_bright_row = 0;

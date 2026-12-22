@@ -303,6 +303,23 @@ void run_screen_rules_tests() {
         below.combat_structure={3000,250,48,5};
         expect_rejected(below,RejectReason::InsufficientSupportedText,
             "insufficient_supported_text","Combat below structure threshold was accepted");
+
+        auto dark=combat;
+        dark.countdown_green_pixels=250;
+        dark.combat_structure={3000,250,48,4,2};
+        classification<OrdinaryCombat>(classify(dark),"Combat on a dark map with a countdown was rejected");
+        auto banner=dark;
+        banner.countdown_green_pixels=249;
+        expect_rejected(banner,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A dark playfield without a countdown was accepted");
+        auto black=dark;
+        black.combat_structure={3000,250,48,5,0};
+        expect_rejected(black,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A black playfield region was accepted because of the countdown");
+        auto dimmed=dark;
+        dimmed.combat_structure={3000,250,48,3,3};
+        expect_rejected(dimmed,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A mostly dark playfield was accepted because of the countdown");
         std::cout << "recognition: screen rules ordinary classifications passed\n";
     }
 

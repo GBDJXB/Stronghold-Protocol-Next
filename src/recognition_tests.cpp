@@ -49,13 +49,15 @@ void test_parallel_reads() {
 }
 
 void test_development_fields() {
-    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, maa[32768]{};
+    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, dark_package[32768]{}, maa[32768]{};
     const bool has_win=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_WIN_PACKAGE",win_package,32768)!=0;
     const bool has_loss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_LOSS_PACKAGE",loss_package,32768)!=0;
     const bool has_resumed=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_RESUMED_PACKAGE",resumed_package,32768)!=0;
     // A 1920x1200 match with temporary 乌萨斯 layers and both boss fights.
     const bool has_two_boss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_TWO_BOSS_PACKAGE",two_boss_package,32768)!=0;
-    if(!has_win && !has_loss && !has_resumed && !has_two_boss) return;
+    // A loss on a dark map, with covenant panels open in rest and closing in combat.
+    const bool has_dark=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_DARK_PACKAGE",dark_package,32768)!=0;
+    if(!has_win && !has_loss && !has_resumed && !has_two_boss && !has_dark) return;
     if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
     OcrModels models(maa);
     struct CountdownSample { int frame_index, seconds; };
@@ -88,6 +90,14 @@ void test_development_fields() {
         {604,"unknown","insufficient_supported_text",{}},{711,"unknown","insufficient_supported_text",{}},
         {137,"special_in_game","role_skill_panel_heading",{}},{714,"special_in_game","role_skill_panel_heading",{}},
         {390,"unknown","unsupported_skill_targeting",{}},{750,"ordinary_in_game","boss_panorama_view_label",{}}};
+    constexpr CountdownSample dark_samples[]={{89,45},{460,91},{464,83},{479,53}};
+    constexpr StageSample dark_stages[]={{314,false},{482,false}};
+    const std::vector<ScreenSample> dark_screens{
+        {283,"special_in_game","covenant_panel_activation",{}},{394,"special_in_game","covenant_panel_activation",{}},
+        {487,"special_in_game","covenant_panel_activation",{}},
+        {211,"unknown","insufficient_supported_text",{}},{277,"unknown","insufficient_supported_text",{}},
+        {507,"unknown","unsupported_result_overlay",{}},{562,"out_of_game","match_settlement_interrupted",{}},
+        {395,"ordinary_in_game",rest,2}};
     std::size_t stage_failures=0, stage_checks=0;
     const auto check_package=[&](const fs::path& package,const char* package_label,
         const auto& countdown_samples,const auto& stage_samples,const std::vector<ScreenSample>& screen_samples) {
@@ -141,6 +151,7 @@ void test_development_fields() {
         std::cout << "recognition: development parallel reads match serial reads passed\n";
     }
     if(has_win) check_package(win_package,"win package",win_samples,win_stages,win_screens);
+    if(has_dark) check_package(dark_package,"dark package",dark_samples,dark_stages,dark_screens);
     if(has_loss) check_package(loss_package,"loss package",loss_samples,loss_stages,loss_screens);
     if(has_resumed) {
         check_package(resumed_package,"resumed package",resumed_samples,resumed_stages,resumed_screens);
