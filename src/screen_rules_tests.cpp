@@ -203,6 +203,11 @@ void run_screen_rules_tests() {
         classification<OrdinaryRest>(classify(covenant),"An unsure panel word was taken for a covenant popup");
         covenant.covenant_activation={"2/2",.749};
         classification<OrdinaryRest>(classify(covenant),"An unsure fraction was taken for a covenant popup");
+        covenant.covenant_activation={};
+        covenant.role_skill_headings={TextObservation{"层数49",.75},TextObservation{}};
+        expect_special(covenant,SpecialView::CovenantOverlay,"covenant_overlay","covenant_panel_activation");
+        covenant.role_skill_headings[0]={"层数49",.749};
+        classification<OrdinaryRest>(classify(covenant),"An unsure layer count was taken for a covenant popup");
 
         auto targeting=rest;
         set(targeting,TextAnchor::SkillTargetPrompt,"请指向战场或整备区的干员",.9);

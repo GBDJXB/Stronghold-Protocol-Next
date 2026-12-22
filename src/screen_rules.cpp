@@ -184,6 +184,9 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         const auto& skill=observations.role_skill_headings[index];
         if(skill.text.empty()) continue;
         append_text_evidence(evidence,heading_names[index],skill);
+        // The layer count in the header of the covenant panel falls in the same crop.
+        if(skill.confidence>=.75 && skill.text.starts_with("层数"))
+            return finish(Special{SpecialView::CovenantOverlay});
         // The skill name sits alone on its line. Enemy preview bullets also start with a bracketed name, but
         // their description continues after it.
         const auto has_heading=[&](std::string_view open,std::string_view close) {
