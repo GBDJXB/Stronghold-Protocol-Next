@@ -85,7 +85,7 @@ CombatStructureCounts count_combat_structure(const ReferenceView& view) {
         const int hi=std::max({pixel(ring,x,y,0),pixel(ring,x,y,1),pixel(ring,x,y,2)});
         if(lo>=80 && hi-lo<=35) ++ring_gray;
     }
-    int visible_regions=0;
+    int visible_regions=0,dark_regions=0;
     for(int top : {320,580}) for(int left : {460,860,1260}) {
         const auto playfield=view.crop({Anchor::Center,Dock::Middle,left,top,183,180});
         int bright=0,edges=0;
@@ -95,9 +95,11 @@ CombatStructureCounts count_combat_structure(const ReferenceView& view) {
             if(value>60) ++bright;
             if(std::abs(value-next)>12) ++edges;
         }
-        if(bright>=1800 && edges>=80) ++visible_regions;
+        if(edges<80) continue;
+        if(bright>=1800) ++visible_regions;
+        else if(bright>=1000) ++dark_regions;
     }
-    return {return_red,counter_white,ring_gray,visible_regions};
+    return {return_red,counter_white,ring_gray,visible_regions,dark_regions};
 }
 TransitionFlareCounts count_transition_flare(const ReferenceView& view) {
     // Earlier phase of the same reviewed transition: a compact white bloom in

@@ -40,13 +40,21 @@ bool readable_funds(const ScreenObservations& observations) {
         std::regex_match(amount.text,std::regex("[0-9]{1,2}"));
 }
 
-bool visible_combat_structure(const CombatStructureCounts& counts,std::vector<std::string>& evidence) {
+bool visible_combat_structure(const ScreenObservations& observations,std::vector<std::string>& evidence) {
+    const auto& counts=observations.combat_structure;
     evidence.push_back("combat_structure_return_red="+std::to_string(counts.return_red)+
         ";counter_white="+std::to_string(counts.counter_white)+";view_ring="+std::to_string(counts.view_ring)+
         ";visible_playfield_regions="+std::to_string(counts.visible_regions));
     // Require visible local contrast throughout the playfield, rather than a
     // surviving HUD above a black, flat, heavily dimmed or covered playfield.
-    return counts.return_red>=3000 && counts.counter_white>=250 && counts.view_ring>=48 && counts.visible_regions==6;
+    bool playfield=counts.visible_regions==6;
+    // Some maps are dark in places. The result banner removes the countdown, so a visible one shows that
+    // combat is still running and up to two regions may be dark.
+    if(!playfield && observations.countdown_present()) {
+        evidence.push_back("dark_playfield_regions="+std::to_string(counts.dark_regions));
+        playfield=counts.visible_regions>=4 && counts.visible_regions+counts.dark_regions==6;
+    }
+    return counts.return_red>=3000 && counts.counter_white>=250 && counts.view_ring>=48 && playfield;
 }
 }
 
@@ -184,6 +192,9 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         const auto& skill=observations.role_skill_headings[index];
         if(skill.text.empty()) continue;
         append_text_evidence(evidence,heading_names[index],skill);
+        // The layer count in the header of the covenant panel falls in the same crop.
+        if(skill.confidence>=.75 && skill.text.starts_with("层数"))
+            return finish(Special{SpecialView::CovenantOverlay});
         // The skill name sits alone on its line. Enemy preview bullets also start with a bracketed name, but
         // their description continues after it.
         const auto has_heading=[&](std::string_view open,std::string_view close) {
@@ -224,7 +235,7 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     if(observations.boss_bar_red_pixels>=150 && !round_visible) {
         evidence.push_back("boss_bar_red_pixels="+std::to_string(observations.boss_bar_red_pixels));
         if(!observations.countdown_present()) return finish(Rejected{RejectReason::CombatTransitionAnimation});
-        if(combat_controls && visible_combat_structure(observations.combat_structure,evidence))
+        if(combat_controls && visible_combat_structure(observations,evidence))
             return finish(BossCombat{});
         const auto& view_label=read(TextAnchor::BossViewLabel);
         if(escape.text=="ESC" && escape.confidence>=.95 && view_label.text=="全景" && view_label.confidence>=.95)
@@ -246,7 +257,7 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         if(funds.yellow_icon_pixels>=550 && !funds.outside_glyph && readable_funds(observations) && regions==6) return finish(OrdinaryRest{});
     }
     if(round_visible && combat_controls &&
-       visible_combat_structure(observations.combat_structure,evidence))
+       visible_combat_structure(observations,evidence))
         return finish(OrdinaryCombat{});
     return finish(Rejected{RejectReason::InsufficientSupportedText});
 }
