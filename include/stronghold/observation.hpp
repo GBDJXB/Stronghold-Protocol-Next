@@ -59,6 +59,7 @@ struct ScreenObservations {
     int transition_chevron_pixels = 0;
     FundsLayoutCounts funds_layout;
     int countdown_green_pixels = 0;
+    int countdown_orange_pixels = 0;  // the digits turn orange for the last ten seconds; counted when they are not green
     std::size_t countdown_glyph_runs = 0;
     TextObservation covenant_activation;
     std::array<TextObservation,2> role_skill_headings;
@@ -69,7 +70,7 @@ struct ScreenObservations {
     const TextObservation& text_at(TextAnchor anchor) const {
         return text[static_cast<std::size_t>(anchor)];
     }
-    bool countdown_present() const { return countdown_green_pixels>=250; }
+    bool countdown_present() const { return countdown_green_pixels>=250 || countdown_orange_pixels>=250; }
 };
 ScreenObservations observe(const ReferenceView& view, OcrModels& models);
 }

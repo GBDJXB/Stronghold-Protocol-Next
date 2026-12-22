@@ -312,6 +312,12 @@ void run_screen_rules_tests() {
         banner.countdown_green_pixels=249;
         expect_rejected(banner,RejectReason::InsufficientSupportedText,
             "insufficient_supported_text","A dark playfield without a countdown was accepted");
+        auto last_seconds=banner;
+        last_seconds.countdown_orange_pixels=250;
+        classification<OrdinaryCombat>(classify(last_seconds),"Combat with an orange countdown was rejected");
+        last_seconds.countdown_orange_pixels=249;
+        expect_rejected(last_seconds,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A few orange pixels were taken for a countdown");
         auto black=dark;
         black.combat_structure={3000,250,48,5,0};
         expect_rejected(black,RejectReason::InsufficientSupportedText,
@@ -447,6 +453,8 @@ void run_screen_rules_tests() {
         boss_start.countdown_green_pixels=249;
         expect_rejected(boss_start,RejectReason::CombatTransitionAnimation,
             "unsupported_combat_transition_animation","The boss entrance passed as boss combat");
+        boss_start.countdown_orange_pixels=250;
+        classification<BossCombat>(classify(boss_start),"Boss combat with an orange countdown was rejected");
         auto covered_boss=boss;
         covered_boss.combat_structure.visible_regions=5;
         expect_rejected(covered_boss,RejectReason::InsufficientSupportedText,
@@ -706,6 +714,14 @@ void run_screen_rules_tests() {
         const auto seconds=expect_recognized(countdown_fields.remaining_time,FieldReason::CountdownDigits,
             "countdown_digits","Readable countdown was not recognized");
         check(seconds==42,"Countdown did not take precedence over TV timer");
+
+        auto orange=countdown;
+        orange.countdown_green_pixels=0;
+        orange.countdown_orange_pixels=250;
+        orange.countdown_digits={"09",.95};
+        const auto orange_fields=parse_fields(OrdinaryCombat{},orange);
+        check(expect_recognized(orange_fields.remaining_time,FieldReason::CountdownDigits,
+            "countdown_digits","Orange countdown was not recognized")==9,"Orange countdown value changed");
 
         countdown.countdown_glyph_runs=1;
         countdown.countdown_digits={"7",.99};
