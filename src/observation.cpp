@@ -462,6 +462,9 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
         result.countdown_digits=read_countdown(characters,countdown,countdown_counts,countdown_ocr_padding);
     // Cover both the gray pill and cyan folder, clear of the round label to their left.
     result.round_digits=read_crop(characters,view,{Anchor::Center,Dock::Top,716,27,61,39});
+    // The box edges can lower the confidence of a clear digit. No single crop avoids this for every number.
+    if(!result.round_digits.text.empty() && result.round_digits.confidence<.95)
+        result.round_digits_inner=read_crop(characters,view,{Anchor::Center,Dock::Top,724,30,45,33});
     return result;
 }
 }

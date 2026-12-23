@@ -615,6 +615,18 @@ void run_screen_rules_tests() {
             expect_unknown(parse_fields(OrdinaryCombat{},observations).round,
                 FieldReason::UnreadableRound,"unreadable_round","Invalid combat round was recognized");
         }
+        observations.round_digits={"4",.888806};
+        observations.round_digits_inner={"4",.95};
+        const auto confirmed=parse_fields(OrdinaryRest{},observations);
+        check_equal(expect_recognized(confirmed.round,FieldReason::RoundBoxDigits,
+            "round_box_digits","Confirmed round was not recognized"),4,"Confirmed round value changed");
+        check_equal(confirmed.round.reading.confidence,.95,"Confirmed round confidence changed");
+        for(const auto& inner : {TextObservation{"4",.94},TextObservation{"14",.99},TextObservation{}}) {
+            observations.round_digits_inner=inner;
+            expect_unknown(parse_fields(OrdinaryRest{},observations).round,
+                FieldReason::UnreadableRound,"unreadable_round","Unconfirmed round was recognized");
+        }
+        observations.round_digits_inner={};
         observations.round_digits={"??",.949428};
         expect_unknown(parse_fields(OrdinaryRest{},observations).round,FieldReason::RoundHiddenQuestionMarks,
             "round_hidden_question_marks","Hidden round was not reported as hidden");

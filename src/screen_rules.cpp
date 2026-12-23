@@ -22,7 +22,13 @@ Field<int> parse_round(const ScreenObservations& observations,std::vector<std::s
     // The game hides the round as "??" in the rest round between the two boss fights; the model reads it at .949.
     if(digits.text=="??" && digits.confidence>=.9) {
         field.reason=FieldReason::RoundHiddenQuestionMarks;
-    } else if(digits.confidence>=.95 && std::regex_match(digits.text,one_or_two_digits)) {
+    } else if(std::regex_match(digits.text,one_or_two_digits)) {
+        if(digits.confidence<.95) {
+            // An uncertain number needs a second, certain reading of the same number.
+            const auto& inner=append_text_evidence(evidence,"round_inner",observations.round_digits_inner);
+            if(inner.text!=digits.text || inner.confidence<.95) return field;
+            field.reading=inner;
+        }
         const int value=std::stoi(digits.text);
         if(value>=1 && value<=30) {
             field.result=Recognized<int>{value};
