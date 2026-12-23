@@ -254,4 +254,12 @@ SavedCapture save_capture(const Capture& c, const fs::path& output, const Verify
     try { delivery_age = measure_frame_age(c.frame); } catch (const Error&) {}
     return {id, final_dir, delivery_age.freshness, delivery_age.age_ms.value_or(-1.0)};
 }
+bool is_storage_failure(const Error& error) {
+    // storage_failed is the exchange directory of the capture worker; the other codes come from save_capture.
+    for (const auto* code : {"archive_directory", "archive_collision", "archive_metadata", "archive_publish",
+                             "png_encoder", "storage_failed"}) {
+        if (error.code == code) return true;
+    }
+    return false;
+}
 } // namespace stronghold

@@ -66,12 +66,14 @@
     <ClCompile Include="$(RepositoryRoot)\src\state.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\state_synthesis.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\session_replay.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\live_observation.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\neural_text.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\recognition_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\screen_rules_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\covenant_bar_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\damage_share_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\state_synthesis_tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\live_observation_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\core.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\worker.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\wgc.cpp" />
