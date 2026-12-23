@@ -154,6 +154,14 @@ void test_development_fields() {
     }
     if(has_win) check_package(win_package,"win package",win_samples,win_stages,win_screens);
     if(has_dark) check_package(dark_package,"dark package",dark_samples,dark_stages,dark_screens);
+    const auto check_round=[&](const wchar_t* package,int frame_index,int expected) {
+        const auto observed=analyze_capture(load_arkocr_frame(package,frame_index),models);
+        if(observed.round.value!=expected)
+            throw Error("test_failed","Development round frame "+std::to_string(frame_index)+" was not read as "+std::to_string(expected));
+    };
+    // Clear digits that the first round crop reads below .95.
+    if(has_dark) for(const int frame_index : {158,187}) check_round(dark_package,frame_index,4);
+    if(has_loss) for(const int frame_index : {24,30}) check_round(loss_package,frame_index,1);
     if(has_squad) {
         const std::vector<ScreenSample> squad_screens{
             {43,"out_of_game","custom_squad_overview",{}},{50,"out_of_game","custom_squad_overview",{}},

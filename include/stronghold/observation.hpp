@@ -64,7 +64,9 @@ struct ScreenObservations {
     std::size_t countdown_glyph_runs = 0;
     TextObservation covenant_activation;
     std::array<TextObservation,2> role_skill_headings;
-    TextObservation round_digits, funds_digits, tv_timer, countdown_digits;
+    TextObservation round_digits;
+    TextObservation round_digits_inner;  // read only when round_digits is uncertain
+    TextObservation funds_digits, tv_timer, countdown_digits;
     std::string runtime_version;
     ModelIdentity general_model, character_model;
 
