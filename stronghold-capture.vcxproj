@@ -55,6 +55,7 @@
     <ClCompile Include="$(RepositoryRoot)\src\swipe.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\hud_swipes.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\confirmed_state.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\press_recheck.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\native_input.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\native_input_win32.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\recognition.cpp" />
@@ -85,6 +86,7 @@
     <ClCompile Include="$(RepositoryRoot)\src\swipe_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\hud_swipes_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\confirmed_state_tests.cpp" />
+    <ClCompile Include="$(RepositoryRoot)\src\press_recheck_tests.cpp" />
     <ClCompile Include="$(RepositoryRoot)\src\native_input_tests.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -92,6 +94,7 @@
     <ClInclude Include="$(RepositoryRoot)\include\stronghold\click.hpp" />
     <ClInclude Include="$(RepositoryRoot)\include\stronghold\hud_swipes.hpp" />
     <ClInclude Include="$(RepositoryRoot)\include\stronghold\confirmed_state.hpp" />
+    <ClInclude Include="$(RepositoryRoot)\include\stronghold\press_recheck.hpp" />
     <ClInclude Include="$(RepositoryRoot)\src\test_support.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

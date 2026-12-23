@@ -22,6 +22,7 @@ void run_state_synthesis_tests();
 void run_live_observation_tests();
 void run_hud_swipes_tests();
 void run_confirmed_state_tests();
+void run_press_recheck_tests();
 
 namespace {
 using test_support::checks;
@@ -280,6 +281,7 @@ int run_tests(const fs::path& executable) {
     test_swipe_workflow();
     run_hud_swipes_tests();
     run_confirmed_state_tests();
+    run_press_recheck_tests();
     test_native_input();
     for (const auto dimensions : {std::pair{160, 90}, std::pair{120, 90}, std::pair{113, 71}}) {
         const auto source = fixture_window(dimensions.first, dimensions.second);
