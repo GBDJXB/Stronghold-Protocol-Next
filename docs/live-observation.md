@@ -1,6 +1,6 @@
 # 实时观测
 
-状态：设计已确认（用户 2026-12-22），见「已决定」。命令尚未实现。
+状态：设计已确认（用户 2026-12-22），见「已决定」。观测核心 `observe()` 已实现并通过离线测试（2026-12-23）；`observe` 命令尚未实现，也没有接入真实采集。
 
 ## 目标
 
@@ -14,7 +14,7 @@
 | 识别 | `analyze_capture` 识别一帧。CLI 每次加载一遍模型 |
 | 合成 | `step` 是纯函数，只由离线的 `replay-states` 调用 |
 
-缺少的是周期采集、待识别队列、失败处理，以及常驻的模型。[截图设计](capture.md#下游队列失败和恢复)已经确认了这些需求，本文只确定组件和接口。
+设计时缺少的是周期采集、待识别队列、失败处理，以及常驻的模型。[截图设计](capture.md#下游队列失败和恢复)已经确认了这些需求，本文只确定组件和接口。
 
 ## 结论
 
@@ -46,8 +46,8 @@
 | `capture_busy`、`capture_throttled` | 按 `retry_after_ms` 等待，不计入失败 | 截图设计 |
 | 采集失败或窗口不可用 | 约 1 秒后重试，每次重试都重新选择窗口。连续 3 次后输出 `capture_unavailable`，成功一次清零 | 截图设计 |
 | 游戏重启，窗口句柄或进程改变 | 结束当前会话，新建会话目录和空的合成状态 | 本文 |
-| 截图写盘失败（例如磁盘已满） | 停止并返回错误，不按采集失败重试。需要让存档错误与采集错误可以区分 | 本文 |
-| 来源帧时间不晚于上一帧 | 丢弃，不保存状态记录。重放按时间和记录 ID 排序，同一时刻的两帧在重放中可能换序 | 本文 |
+| 截图写盘失败（例如磁盘已满） | 停止并返回错误，不按采集失败重试。`is_storage_failure` 按错误代码区分存档错误与采集错误 | 本文 |
+| 来源帧时间不晚于上一帧 | 丢弃并输出丢弃事件，不保存状态记录。重放按时间和记录 ID 排序，同一时刻的两帧在重放中可能换序 | 本文 |
 | 单帧识别出错 | 输出错误并跳过这一帧，合成状态不变。图像已存档，可以离线重新分析 | 本文 |
 | 模型加载失败 | 启动时就退出，不开始采集。两个模型目前在首次使用时才加载，启动时需要主动加载 | 本文 |
 | 状态记录写入失败 | 停止并返回错误。没有记录就不能重放，继续运行会留下无法核对的输出 | 本文 |
@@ -61,31 +61,32 @@
 
 识别一帧需要的时间决定了能否达到 1 秒的目标，见[实测](#实测)。
 
-## 接口草图
+## 接口
 
-```cpp
-struct ObservePolicy {
-    std::chrono::milliseconds interval{1000};
-    std::size_t queue_capacity = 3;
-    int failures_before_unavailable = 3;
-    std::chrono::milliseconds retry_delay{1000};
-};
-// 测试时用录制的帧和假时钟替换。
-struct ObservePorts {
-    std::function<SavedCapture()> capture;
-    std::function<Analysis(const fs::path&)> analyze;
-    std::function<StateRecord(const Analysis&)> save;
-    std::function<void(const ObserveEvent&)> emit;
-};
-// 队列规则是独立的纯数据结构，单独测试。
-class PendingFrames { /* push 返回丢弃数；pop 取最早一项 */ };
-```
+声明在 `include/stronghold/live_observation.hpp`。`observe(output, policy, ports, stop)` 运行到收到停止请求为止；写盘失败时结束并重新抛出该错误。
 
-`ObserveEvent` 是四种事件之一：一帧的合成状态、一帧识别失败、丢弃若干帧、采集不可用或恢复。每种事件输出一行 JSON。合成状态的字段与 `replay-states` 相同。
+- `ObservePolicy`：间隔、队列容量、连续失败次数、重试等待和合成规则。
+- `ObservePorts`：选择窗口、采集、识别、保存记录、输出事件、等待和时钟。测试用录制的帧和假时钟替换。选择和采集在采集线程运行，识别和保存在调用 `observe` 的线程运行，输出每次只有一个线程调用。
+- `PendingFrames`：队列规则，独立的数据结构。
+
+每个会话目录为 `<output>/<会话 ID>/`，截图在 `captures/`，状态记录在 `states/`。窗口句柄、进程 ID 或进程创建时间改变时开始新会话，移动窗口不算。
+
+`observe_event_json` 把每个事件写成一行 JSON：
+
+| `type` | 含义 | 字段 |
+| --- | --- | --- |
+| `frame` | 一帧之后的合成状态 | `session`、`capture`、`frame_age_ms`（未知时为 `null`），其余与 `replay-states` 的帧相同 |
+| `frame_failed` | 一帧识别失败或没有来源时间，已跳过 | `session`、`capture`、`error` |
+| `frames_dropped` | 丢弃了若干帧 | `count`、`reason`：`queue_full` 或 `source_time_not_increasing` |
+| `capture_unavailable` | 连续失败达到上限，每次中断只输出一次 | `failures`、最近一次的 `error` |
+| `capture_recovered` | 中断后第一次采集成功 | 无 |
+
+`src/session_replay.cpp` 提供读取会话记录和输出帧字段的代码，`replay-states` 与实时输出共用。
 
 ## 验证
 
-- 离线：用假的采集和识别测试队列溢出、连续失败、恢复、停止和写入失败。用录制的对局依次送入，检查输出与 `replay-states` 一致。
+- 离线（已完成）：`src/live_observation_tests.cpp` 用假的采集和识别覆盖规则表中的运行时情形，并检查实时输出与重放一致。模型加载属于命令，留到第 3 步。
+- 录制的对局（2026-12-23）：把 6397ca8f2fba 的第 150–209 帧按每秒一张送入，使用真实识别器和 4 路并行，同时在运行其他测试。60 帧中识别 54 帧，队列溢出两次，共丢弃 6 帧。54 行输出与 `replay-states` 逐字段相同。这不能代表与游戏同时运行时的丢帧数。
 - 实机：只采集，不输入。由独立测试对话进行，是否开展由用户决定。检查一局中的丢帧数、画面年龄、内存和游戏帧率变化。
 
 ## 实测
@@ -126,6 +127,6 @@ class PendingFrames { /* push 返回丢弃数；pop 取最早一项 */ };
 
 ## 实施顺序
 
-1. 单帧内的文字识别并行化，用现有素材验证输出不变。
-2. 队列、失败处理和事件输出，用假采集和录制的帧测试。
+1. 单帧内的文字识别并行化，用现有素材验证输出不变。（已完成）
+2. 队列、失败处理和事件输出，用假采集和录制的帧测试。（已完成）
 3. `observe` 命令接入真实采集，由独立测试对话实机验证。

@@ -90,6 +90,8 @@ struct SavedCapture {
 };
 // before_publish is a production window recheck; offline callers may omit it.
 SavedCapture save_capture(const Capture& capture, const fs::path& output, const Verify& before_publish = {});
+// True when data could not be stored, for example on a full disk. Another capture would not help.
+bool is_storage_failure(const Error& error);
 
 struct AdmissionError : Error {
     std::chrono::milliseconds retry_after;

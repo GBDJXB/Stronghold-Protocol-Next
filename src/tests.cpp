@@ -19,6 +19,7 @@
 
 namespace stronghold {
 void run_state_synthesis_tests();
+void run_live_observation_tests();
 void run_hud_swipes_tests();
 
 namespace {
@@ -75,6 +76,7 @@ std::string read_text_file(const fs::path& path) {
 
 int run_tests(const fs::path& executable) {
     run_state_synthesis_tests();
+    run_live_observation_tests();
     // All sources below are synthetic. No DPI setup, EnumWindows, controller or screen access.
     const auto artifacts = executable.parent_path() / wide("selftest-" + unique_id()) / L"测试 空格";
     fs::create_directories(artifacts);
@@ -337,7 +339,7 @@ int run_tests(const fs::path& executable) {
     const auto blocked = artifacts / L"blocked";
     { std::ofstream file(blocked); file << "file blocks output directory"; }
     bool storage_failed = false;
-    try { save_capture(c, blocked); } catch (const std::exception&) { storage_failed = true; }
+    try { save_capture(c, blocked); } catch (const Error& error) { storage_failed = is_storage_failure(error); }
     expect(storage_failed, "Storage failure was not reported.");
     auto bad_metadata = c; bad_metadata.duration_ms = std::numeric_limits<double>::infinity();
     expect_error("metadata_number", [&] { save_capture(bad_metadata, artifacts); });
