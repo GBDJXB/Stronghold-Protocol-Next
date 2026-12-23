@@ -296,7 +296,7 @@ HUD 盟约栏的视图位置和转移见下一节。
 | 单帧识别 | 盟约栏观测：圆环中心、拟合的偏移、两侧部分圆环、单帧判定，未判定时附原因。写入分析结果和状态记录。实现：`covenant_bar.hpp`（共享类型）、`covenant_bar_detection.hpp` 与 `covenant_bar.cpp`（检测和判定），记录格式见 [状态记录](state-records.md) |
 | 状态合成 | `view_position` 字段和上述去抖规则，见 [跨帧状态合成](state-synthesis.md)；`replay-states` 输出该字段 |
 | 转移定义 | `hud_covenant_swipes(...)` 纯函数（`hud_swipes.hpp`），返回 `SwipeTransition` |
-| 组装 `ConfirmedClickState` | 尚无实现，设计见[状态组装](swipe-live-test.md#状态组装) |
+| 组装 `ConfirmedClickState` | `confirmed_state()`（`confirmed_state.hpp`），见[状态组装](swipe-live-test.md#状态组装) |
 
 ### 后续：盟约名称
 
