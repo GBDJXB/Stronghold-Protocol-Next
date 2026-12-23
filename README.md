@@ -54,6 +54,16 @@ metadata 使用 schema 2。`source_frame.time` 是 WGC `SystemRelativeTime` 的 
 
 详细行为、限制、metadata 字段及尚待实机验证项目见 [截图设计](docs/capture.md)；第三方来源与许可证说明见 [第三方说明](docs/third-party.md)。
 
+## 实时观测
+
+```powershell
+.\build\x64\Release\stronghold-capture.exe observe --output .\captures\observe --maa-root <可信 MAA 安装绝对路径>
+```
+
+每秒采集一张游戏画面，识别后持续输出当前局面，每行一个 JSON。按 Ctrl+C 停止。截图和状态记录保存在输出目录下的会话目录中，可以用 `replay-states` 重放。命令不发送任何游戏输入。一局约 30 分钟，截图约占 7 GB。
+
+命令尚未在真实游戏上运行。事件格式、失败处理和限制见 [实时观测](docs/live-observation.md)。
+
 ## 离线存档检查
 
 `build\x64\Release\stronghold-capture.exe inspect-archive --archive <存档目录>` 只读检查 schema 2 的 `metadata.json` 与 RGB8 `raw.png`，输出记录标识、尺寸和原始来源元数据。此检查命令不运行分类或字段识别；分析使用 analyze-archive。离线记录一律为 `historical`；元数据中的 `fresh` 仅代表原存档写入时的检查，不表示当前画面。
@@ -84,6 +94,6 @@ C++ 调用入口为 `stronghold::load_capture_archive`，见 `include/stronghold
 
 历史状态持久化与重新读取见 [docs/state-records.md](docs/state-records.md)。`analyze-archive` 加 `--state-output <目录>` 保存 schema 3 状态记录；schema 1 和 2 的旧记录不再读取。
 
-`build\x64\Release\stronghold-capture.exe replay-states --records <状态目录>` 读取同一采集会话的状态记录，按来源时间排序后逐帧合成已确认状态，输出 JSON Lines。它只用于离线评估和审计，尚未接入实时采集。规则见 [跨帧状态合成](docs/state-synthesis.md)。
+`build\x64\Release\stronghold-capture.exe replay-states --records <状态目录>` 读取同一采集会话的状态记录，按来源时间排序后逐帧合成已确认状态，输出 JSON Lines。它用于离线评估和审计。规则见 [跨帧状态合成](docs/state-synthesis.md)。
 
 离线分类与普通局内字段分析现已提供有限的支持范围（普通休整/战斗/战后等待、局外菜单/难度页、盟约详情浮层/角色技能浮层），参见 [核心字段识别](docs/core-field-recognition.md) 和 [历史状态记录](docs/state-records.md)。支持范围及尚未验证事项以对应文档为准。

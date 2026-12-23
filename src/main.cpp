@@ -2,14 +2,16 @@
 #include "stronghold/recognition.hpp"
 #include "stronghold/analysis.hpp"
 #include "stronghold/covenant_bar_detection.hpp"
-#include "stronghold/state.hpp"
+#include "stronghold/live_observation.hpp"
 #include "stronghold/session_replay.hpp"
+#include "stronghold/state.hpp"
 namespace stronghold { int run_recognition_tests(); }
 
 #include <Windows.h>
 #include <cwchar>
 #include <iostream>
 #include <limits>
+#include <stop_token>
 #include <utility>
 
 namespace {
@@ -94,9 +96,73 @@ void replay_states(const fs::path& directory) {
     }
 }
 
+struct ObserveOptions {
+    fs::path output, maa_root;
+    std::optional<std::uint64_t> hwnd;
+};
+ObserveOptions parse_observe_options(int argc, wchar_t** argv) {
+    const auto usage = "observe requires --output <directory> --maa-root <installation> [--hwnd <handle>].";
+    ObserveOptions options;
+    for (int i = 2; i < argc; i += 2) {
+        if (i + 1 >= argc) throw Error("invalid_argument", usage);
+        const std::wstring key = argv[i], value = argv[i + 1];
+        if (key == L"--output" && options.output.empty() && !value.empty()) options.output = fs::absolute(value);
+        else if (key == L"--maa-root" && options.maa_root.empty() && !value.empty()) options.maa_root = value;
+        else if (key == L"--hwnd" && !options.hwnd) options.hwnd = parse_hwnd(value);
+        else throw Error("invalid_argument", usage);
+    }
+    if (options.output.empty() || options.maa_root.empty()) throw Error("invalid_argument", usage);
+    return options;
+}
+
+std::stop_source observe_stop;
+// The first Ctrl+C or Ctrl+Break asks for an orderly stop. A second one ends the process at once.
+BOOL WINAPI stop_observing(DWORD event) {
+    return (event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT) && observe_stop.request_stop();
+}
+
+void write_line(const std::string& json) {
+    std::cout << json << '\n' << std::flush;
+    if (!std::cout) throw Error("output_failed", "Cannot write to standard output.");
+}
+
+void observe_game(const ObserveOptions& options, const fs::path& executable) {
+    constexpr int parallel_reads = 4;
+    // Some launchers start programs with Ctrl+C ignored; the first call undoes that.
+    if (!SetConsoleCtrlHandler(nullptr, FALSE) || !SetConsoleCtrlHandler(stop_observing, TRUE))
+        throw Error("console_handler", "Cannot handle Ctrl+C: " + std::to_string(GetLastError()));
+    // Report an unusable output directory or model now, not at the first captured frame.
+    std::error_code ec;
+    fs::create_directories(options.output, ec);
+    if (ec) throw Error("archive_directory", "Cannot create output directory (system code " + std::to_string(ec.value()) + ").");
+    OcrModels models(options.maa_root, parallel_reads);
+    const auto& general = models.general();
+    const auto& characters = models.characters();
+    const ObservePolicy policy;
+    write_line("{\"type\":\"started\",\"output\":" + quote_json(utf8(options.output.wstring())) +
+        ",\"interval_ms\":" + std::to_string(policy.interval.count()) +
+        ",\"queue_capacity\":" + std::to_string(policy.queue_capacity) +
+        ",\"parallel_reads\":" + std::to_string(parallel_reads) +
+        ",\"recognizer_version\":" + quote_json(Analysis{}.recognizer_version) +
+        ",\"runtime_version\":" + quote_json(general.runtime_version) +
+        ",\"general_model_sha256\":" + quote_json(general.model_sha256) +
+        ",\"characters_model_sha256\":" + quote_json(characters.model_sha256) + "}");
+
+    ObservePorts ports;
+    ports.select = [&] { return select_window(options.hwnd); };
+    ports.capture = [&](const Window& window, const fs::path& output) { return capture_and_save(window, output, executable); };
+    ports.analyze = [&](const fs::path& capture) { return analyze_capture_archive(capture, models); };
+    ports.save = [](const Analysis& analysis, const fs::path& output) {
+        return load_state_record(save_state_record(analysis, output));
+    };
+    ports.emit = [](const ObserveEvent& event) { write_line(observe_event_json(event)); };
+    observe(options.output, policy, ports, observe_stop.get_token());
+}
+
 void help() {
     std::cout << "stronghold-capture capture --output <directory> [--hwnd <decimal|0xhex>]\n"
         "    [--method auto|wgc]\n"
+        "stronghold-capture observe --output <directory> --maa-root <MAA installation> [--hwnd <decimal|0xhex>]\n"
         "stronghold-capture --check-backend\n"
         "stronghold-capture --self-test\n"
         "stronghold-capture analyze-archive --archive <directory> --maa-root <MAA installation>\n"
@@ -107,6 +173,7 @@ void help() {
         "stronghold-capture --self-test-recognition\n"
         "With --frame, --archive names an arkocr package directory and n is a 1-based frame index.\n"
         "--state-output saves a historical record for a WGC archive or an arkocr package frame.\n"
+        "observe captures once per second and prints one JSON line per event until Ctrl+C.\n"
         "Captures an opaque, unobscured Arknights client area; focus is not required. No game inputs.\n";
 }
 }
@@ -183,6 +250,10 @@ int wmain(int argc, wchar_t** argv) {
                       << ",\"covenant_layers\":" << covenant_layers_json(result.covenant_layers)
                       << ",\"damage_share\":" << damage_share_json(result.damage_share);
             std::cout << ",\"metadata\":" << result.source.metadata_json << "}\n";
+            return 0;
+        }
+        if (std::wstring(argv[1]) == L"observe") {
+            observe_game(parse_observe_options(argc, argv), executable);
             return 0;
         }
         if (std::wstring(argv[1]) == L"inspect-state") {
