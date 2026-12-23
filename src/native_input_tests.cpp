@@ -237,6 +237,7 @@ struct InputFailure {
     void (*arrange)(NativeFixture&);
     std::vector<Call> attempts;
     InputOutcome outcome = InputOutcome::not_applied;
+    bool press_only = false;
 };
 
 void expect_failed_input_trace(const NativeFixture& fixture, const InputFailure& failure) {
@@ -246,6 +247,20 @@ void expect_failed_input_trace(const NativeFixture& fixture, const InputFailure&
 }
 
 void test_press_and_click_down() {
+    {
+        NativeFixture fixture;
+        fixture.os.follow_moves = false;
+        fixture.os.on_sleep = [&] { fixture.os.cursor = kScreenStart; };
+        expect_report(fixture.adapter.hover(fixture.window, kStart), InputOutcome::applied, "");
+        expect(fixture.os.events.size() == 1 && fixture.os.events.front().action == Call::move_to &&
+                   fixture.os.events.front().point == kNormalizedStart &&
+                   fixture.os.sleeps == std::vector<Time>{ms(1)} &&
+                   fixture.os.cursor == kScreenStart && fixture.os.inserted_buttons.empty(),
+               "Hover must move once and wait for arrival without a button event.");
+        expect_report(fixture.adapter.move(fixture.swipe, kMoveTarget),
+                      InputOutcome::not_applied, "pointer_conflict");
+        expect(fixture.os.events.size() == 1, "Hover must not enable swipe moves.");
+    }
     {
         NativeFixture fixture;
         expect(fixture.adapter.step_100ns() == ms(10), "SendInput cadence must be 10 ms.");
@@ -300,7 +315,7 @@ void test_press_and_click_down() {
              f.os.on_swap_state = [&f] {
                  if (f.os.cursor == kScreenStart) f.stop = true;
              };
-         }, {move_to}},
+         }, {move_to}, InputOutcome::not_applied, true},
         {"input_not_inserted", [](NativeFixture& f) { f.os.return_zero_on = move_to; }, {move_to}},
         {"cursor_unavailable", [](NativeFixture& f) { f.os.follow_moves = false; f.os.cursor.reset(); }, {move_to}},
         {"cursor_not_settled", [](NativeFixture& f) { f.os.follow_moves = false; }, {move_to}},
@@ -308,7 +323,7 @@ void test_press_and_click_down() {
         {"os_failure", [](NativeFixture& f) { f.os.throw_on = Call::move_to; }, {move_to}},
         {"os_failure", [](NativeFixture& f) { f.os.throw_on = Call::cursor; }, {move_to}},
         {"os_failure", [](NativeFixture& f) { f.os.follow_moves = false; f.os.sleep_succeeds = false; }, {move_to}},
-        {"input_not_inserted", [](NativeFixture& f) { f.os.return_zero_on = left_down; }, {move_to, left_down}},
+        {"input_not_inserted", [](NativeFixture& f) { f.os.return_zero_on = left_down; }, {move_to, left_down}, InputOutcome::not_applied, true},
     };
     const auto check_refusal_trace = [](const NativeFixture& f, const InputFailure& failure) {
         expect_failed_input_trace(f, failure);
@@ -327,6 +342,13 @@ void test_press_and_click_down() {
         failure.arrange(click);
         expect_report(click.adapter.press(click.click), failure.outcome, failure.code);
         check_refusal_trace(click, failure);
+
+        if (!failure.press_only) {
+            NativeFixture hover;
+            failure.arrange(hover);
+            expect_report(hover.adapter.hover(hover.window, kStart), failure.outcome, failure.code);
+            check_refusal_trace(hover, failure);
+        }
     }
 
     NativeFixture swipe;

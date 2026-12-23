@@ -101,13 +101,13 @@ InputReport SendInputAdapter::normalize_client_point(const Window& window, Clien
     return {InputOutcome::applied, {}};
 }
 
-InputReport SendInputAdapter::press_at(const Window& window, ClientPoint point) noexcept {
+InputReport SendInputAdapter::move_and_settle(const Window& window, ClientPoint point,
+                                               ScreenPoint& screen) noexcept {
     try {
         const auto target = check_press_target(window);
         if (target.outcome != InputOutcome::applied)
             return target;
 
-        ScreenPoint screen;
         NormalizedPoint normalized;
         const auto conversion = normalize_client_point(window, point, screen, normalized);
         if (conversion.outcome != InputOutcome::applied)
@@ -134,6 +134,24 @@ InputReport SendInputAdapter::press_at(const Window& window, ClientPoint point) 
                 return {InputOutcome::not_applied, "os_failure"};
         }
 
+        return {InputOutcome::applied, {}};
+    } catch (...) {
+        return {InputOutcome::not_applied, "os_failure"};
+    }
+}
+
+InputReport SendInputAdapter::hover(const Window& window, ClientPoint point) noexcept {
+    ScreenPoint screen;
+    return move_and_settle(window, point, screen);
+}
+
+InputReport SendInputAdapter::press_at(const Window& window, ClientPoint point) noexcept {
+    ScreenPoint screen;
+    const auto position = move_and_settle(window, point, screen);
+    if (position.outcome != InputOutcome::applied)
+        return position;
+
+    try {
         const auto settled_target = check_press_target(window);
         if (settled_target.outcome != InputOutcome::applied)
             return settled_target;

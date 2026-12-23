@@ -79,6 +79,9 @@ class SendInputAdapter final : public ClickInput, public SwipeInput {
 public:
     SendInputAdapter(MouseOs& os, const ClickClock& clock, const std::atomic_bool& emergency_stop);
 
+    // Moves the pointer onto the point and waits until it arrives. Presses nothing.
+    InputReport hover(const Window& window, ClientPoint point) noexcept;
+
     Window inspect_target(const Window& expected) override;
     InputReport press(const ClickSubmission& submission) noexcept override;
     InputReport release(const ClickSubmission& submission) noexcept override;
@@ -95,6 +98,7 @@ private:
     InputReport check_press_target(const Window& expected);
     InputReport normalize_client_point(const Window& window, ClientPoint point,
                                        ScreenPoint& screen, NormalizedPoint& normalized);
+    InputReport move_and_settle(const Window& window, ClientPoint point, ScreenPoint& screen) noexcept;
     InputReport press_at(const Window& window, ClientPoint point) noexcept;
     InputReport release_button() noexcept;
 
