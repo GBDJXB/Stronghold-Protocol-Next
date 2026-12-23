@@ -166,6 +166,22 @@ void run_screen_rules_tests() {
         set(settlement,TextAnchor::SettlementLevel,"",0);
         expect_rejected(settlement,RejectReason::InsufficientSupportedText,
             "insufficient_supported_text","A settlement title without the level label was accepted");
+        const auto check_squad_page=[](TextAnchor anchor,const char* text,const char* reason) {
+            auto page=blank_observations();
+            set(page,anchor,text,.95);
+            check_text(reason_name(classification<OutOfGame>(classify(page),"A custom squad page was not classified").screen),
+                reason,"Custom squad page reason changed");
+            set(page,anchor,text,.949);
+            expect_rejected(page,RejectReason::InsufficientSupportedText,
+                "insufficient_supported_text","An unsure custom squad page was accepted");
+            set(page,anchor,text,.95);
+            set(page,TextAnchor::LoadingFeedback,"正在提交反馈至神经",.9);
+            expect_rejected(page,RejectReason::LoadingFeedback,
+                "unsupported_loading_feedback","A custom squad page under loading feedback was accepted");
+        };
+        check_squad_page(TextAnchor::CustomSquadTab,"自选编队","custom_squad_overview");
+        check_squad_page(TextAnchor::CustomSquadSlotsTitle,"选择自选编队","custom_squad_slots");
+        check_squad_page(TextAnchor::CustomSquadOperatorsHint,"可选择6名干员加入作战编队","custom_squad_operators");
         std::cout << "recognition: screen rules out-of-game classifications passed\n";
     }
 

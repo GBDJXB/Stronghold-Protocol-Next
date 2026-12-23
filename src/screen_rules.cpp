@@ -73,7 +73,8 @@ const char* name(Stage stage) {
 const char* reason_name(OutOfGameScreen screen) {
     static constexpr const char* names[]{
         "difficulty_selection_text","protocol_entry_text_anchors","main_menu_text_anchors",
-        "match_settlement_completed","match_settlement_interrupted"
+        "match_settlement_completed","match_settlement_interrupted",
+        "custom_squad_overview","custom_squad_slots","custom_squad_operators"
     };
     return enum_name(screen,names);
 }
@@ -259,6 +260,13 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     if(round_visible && combat_controls &&
        visible_combat_structure(observations,evidence))
         return finish(OrdinaryCombat{});
+    if(const auto& tab=read(TextAnchor::CustomSquadTab); tab.text=="自选编队" && tab.confidence>=.95)
+        return finish(OutOfGame{OutOfGameScreen::CustomSquadOverview});
+    if(const auto& slots=read(TextAnchor::CustomSquadSlotsTitle); slots.text=="选择自选编队" && slots.confidence>=.95)
+        return finish(OutOfGame{OutOfGameScreen::CustomSquadSlots});
+    if(const auto& hint=read(TextAnchor::CustomSquadOperatorsHint);
+       hint.text.starts_with("可选择") && hint.text.ends_with("名干员加入作战编队") && hint.confidence>=.95)
+        return finish(OutOfGame{OutOfGameScreen::CustomSquadOperators});
     return finish(Rejected{RejectReason::InsufficientSupportedText});
 }
 

@@ -4,7 +4,8 @@
 namespace stronghold {
 enum class ScreenCategory { Unknown, OutOfGame, OrdinaryInGame, SpecialInGame };
 enum class OutOfGameScreen {
-    DifficultySelection, ProtocolEntry, MainMenu, SettlementCompleted, SettlementInterrupted
+    DifficultySelection, ProtocolEntry, MainMenu, SettlementCompleted, SettlementInterrupted,
+    CustomSquadOverview, CustomSquadSlots, CustomSquadOperators
 };
 enum class SpecialView { CovenantOverlay, RoleSkillOverlay };
 enum class OrdinaryReason { RestAnchors, CombatStructure, BossCombatStructure, BossPanorama };
