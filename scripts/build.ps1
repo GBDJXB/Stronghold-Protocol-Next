@@ -19,9 +19,11 @@ $msbuild = Join-Path $installationPath 'MSBuild\Current\Bin\MSBuild.exe'
 if (-not (Test-Path -LiteralPath $msbuild -PathType Leaf)) {
     throw "MSBuild was not found in the Visual Studio installation selected by vswhere: $msbuild"
 }
-$project = Join-Path $RepositoryRoot 'stronghold-capture.vcxproj'
-& $msbuild $project /m /v:minimal /p:Configuration=Release /p:Platform=x64 "/p:RepositoryRoot=$RepositoryRoot"
-if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE" }
+foreach ($projectName in 'stronghold-capture.vcxproj', 'stronghold-probe.vcxproj') {
+    $project = Join-Path $RepositoryRoot $projectName
+    & $msbuild $project /m /v:minimal /p:Configuration=Release /p:Platform=x64 "/p:RepositoryRoot=$RepositoryRoot"
+    if ($LASTEXITCODE -ne 0) { throw "MSBuild failed for $projectName with exit code $LASTEXITCODE" }
+}
 
 if ($Test) {
     $testScript = Join-Path $PSScriptRoot 'test.ps1'
