@@ -9,7 +9,6 @@
 namespace stronghold {
 namespace {
 
-constexpr double kMaxAgeMs = 800;
 constexpr double kMaxLatticeShiftPx = 1;
 constexpr double kMaxStripDifference = 10;
 constexpr Region kStrip{Anchor::Center, Dock::Top, 700, 16, 540, 48};
@@ -40,7 +39,7 @@ PressRecheck recheck_before_press(const Capture& confirmed, const Capture& lates
     if (after.source_time_100ns <= 0 || after.source_time_100ns > now_100ns)
         return {RecheckOutcome::Stale, {}, {}};
     const auto age_ms = frame_age_ms(after, now_100ns);
-    if (after.source_time_100ns <= before.source_time_100ns || age_ms > kMaxAgeMs)
+    if (after.source_time_100ns <= before.source_time_100ns || age_ms > kMaxPressFrameAgeMs)
         return {RecheckOutcome::Stale, age_ms, {}};
 
     const auto before_bar = observe_covenant_bar(before);

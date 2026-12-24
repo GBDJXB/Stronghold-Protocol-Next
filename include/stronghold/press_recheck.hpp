@@ -7,6 +7,9 @@
 
 namespace stronghold {
 
+// Leaves 200 ms of the one-second freshness limit for the final window checks and the pointer to settle.
+inline constexpr double kMaxPressFrameAgeMs = 800;
+
 enum class RecheckOutcome { Passed, SourceChanged, Stale, BarChanged, StripChanged };
 const char* name(RecheckOutcome outcome);
 

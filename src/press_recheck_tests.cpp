@@ -5,7 +5,6 @@
 #include "test_support.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <iostream>
 #include <map>
@@ -22,36 +21,12 @@ constexpr std::int64_t kNow = 20'000'000;
 constexpr std::int64_t kLatest = 16'000'000;
 constexpr std::int64_t kConfirmed = 10'000'000;
 
-Capture synthetic_capture(double shift = 0, int strip_change = 0, int first_center = 570) {
-    Capture capture;
-    capture.window = fixture_window(1920, 1080);
-    auto& frame = capture.frame;
-    frame = {1920, 1080, std::vector<std::uint8_t>(1920 * 1080 * 3, 40), kLatest};
-    for (int y = 16; y < 64; ++y)
-        for (int x = 700; x < 1240; ++x)
-            frame.rgb[(y * frame.width + x) * 3 + 1] += static_cast<std::uint8_t>(strip_change);
-
-    for (int slot = 0; first_center && slot < 8; ++slot) {
-        const double center = first_center + slot * 120 + shift;
-        for (int y = 94; y < 170; ++y) {
-            for (int x = std::max(515, static_cast<int>(center) - 38);
-                 x <= std::min(1404, static_cast<int>(center) + 38); ++x) {
-                const auto distance = std::hypot(x + .5 - center, y + .5 - 132);
-                std::array<std::uint8_t, 3> color;
-                if (distance <= 30) color = {45, 50, 49};
-                else if (distance <= 33) color = {40, 60, 55};
-                else if (distance <= 38) color = {0, 255, 195};
-                else continue;
-                std::copy(color.begin(), color.end(), frame.rgb.begin() + (y * frame.width + x) * 3);
-            }
-        }
-    }
-    return capture;
-}
-
 } // namespace
 
 void run_press_recheck_tests() {
+    const auto synthetic_capture = [](double shift = 0, int strip_change = 0, int first_center = 570) {
+        return test_support::synthetic_covenant_capture(shift, strip_change, first_center, kLatest);
+    };
     auto confirmed = synthetic_capture(-1);
     confirmed.frame.source_time_100ns = kConfirmed;
     auto latest = confirmed;
