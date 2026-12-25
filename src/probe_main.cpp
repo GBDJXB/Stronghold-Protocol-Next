@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <exception>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <thread>
@@ -166,16 +167,30 @@ std::string started_fields(const ProbeOptions& options, const Window& window,
         ",\"hover_points\":[" + point_list + "]";
 }
 
-void run_session(const ProbeOptions& options) {
-    std::error_code output_error;
-    if (fs::exists(fs::symlink_status(options.output, output_error)))
-        throw Error("output_exists", "The probe output directory already exists.");
-    if (output_error && output_error != std::errc::no_such_file_or_directory)
-        throw Error("output_failed", "Cannot inspect the probe output path: " + std::to_string(output_error.value()));
-    const auto capture_worker = executable_path().parent_path() / L"stronghold-capture.exe";
-    if (!fs::is_regular_file(capture_worker))
-        throw Error("capture_worker_missing", "stronghold-capture.exe must be beside stronghold-probe.exe.");
-    OcrModels models(options.maa_root, 4);
+// An overlapping window is often a notification that goes away by itself.
+Window wait_for_window() {
+    const auto deadline = std::chrono::steady_clock::now() + 15s;
+    for (;;) {
+        const auto window = select_window({});
+        if (!window.identity_verified)
+            throw Error("window_identity_unverified", "The probe requires a verified game process identity.");
+        try {
+            require_usable(window);
+            return window;
+        } catch (const Error& error) {
+            if (error.code != "window_occluded" || emergency_stop.load() || std::chrono::steady_clock::now() >= deadline)
+                throw;
+        }
+        std::this_thread::sleep_for(200ms);
+    }
+}
+
+using Emit = std::function<void(const ProbeEvent&)>;
+
+void run_logged(const ProbeOptions& options, const fs::path& capture_worker, OcrModels& models, const Emit& emit) {
+    const auto emit_event = [&](std::string_view type, const std::string& fields) {
+        emit({type, event_json(type, fields)});
+    };
     const auto& general = models.general();
     const auto& characters = models.characters();
     const ConsoleHandler console;
@@ -187,35 +202,8 @@ void run_session(const ProbeOptions& options) {
     ActionRequest request;
     std::atomic<std::uint64_t> target{0};
     const Hotkeys hotkeys(request, target);
-    const auto window = select_window({});
-    if (!window.identity_verified)
-        throw Error("window_identity_unverified", "The probe requires a verified game process identity.");
-    require_usable(window);
+    const auto window = wait_for_window();
     target.store(window.hwnd);
-
-    if (!fs::create_directories(options.output, output_error)) {
-        std::error_code status_error;
-        if (!output_error || fs::exists(fs::symlink_status(options.output, status_error)))
-            throw Error("output_exists", "The probe output directory already exists.");
-        throw Error("output_failed", "Cannot create the probe output directory: " + std::to_string(output_error.value()));
-    }
-    std::ofstream log(options.output / L"probe.jsonl", std::ios::binary);
-    if (!log)
-        throw Error("output_failed", "Cannot open probe.jsonl.");
-
-    const auto emit = [&](const ProbeEvent& event) {
-        log << event.json << '\n' << std::flush;
-        if (!log)
-            throw Error("output_failed", "Cannot write probe.jsonl.");
-        if (event.type != "frame") {
-            std::cout << event.json << '\n' << std::flush;
-            if (!std::cout)
-                throw Error("output_failed", "Cannot write to standard output.");
-        }
-    };
-    const auto emit_event = [&](std::string_view type, const std::string& fields) {
-        emit({type, event_json(type, fields)});
-    };
 
     const ProbePorts ports{
         [&] {
@@ -268,6 +256,54 @@ void run_session(const ProbeOptions& options) {
     }
     if (failure)
         std::rethrow_exception(failure);
+}
+
+void run_session(const ProbeOptions& options) {
+    std::error_code output_error;
+    if (fs::exists(fs::symlink_status(options.output, output_error)))
+        throw Error("output_exists", "The probe output directory already exists.");
+    if (output_error && output_error != std::errc::no_such_file_or_directory)
+        throw Error("output_failed", "Cannot inspect the probe output path: " + std::to_string(output_error.value()));
+    const auto capture_worker = executable_path().parent_path() / L"stronghold-capture.exe";
+    if (!fs::is_regular_file(capture_worker))
+        throw Error("capture_worker_missing", "stronghold-capture.exe must be beside stronghold-probe.exe.");
+    OcrModels models(options.maa_root, 4);
+    // Models load on first use. Load them now so that a wrong path leaves no output directory behind.
+    models.general();
+    models.characters();
+    if (!fs::create_directories(options.output, output_error)) {
+        std::error_code status_error;
+        if (!output_error || fs::exists(fs::symlink_status(options.output, status_error)))
+            throw Error("output_exists", "The probe output directory already exists.");
+        throw Error("output_failed", "Cannot create the probe output directory: " + std::to_string(output_error.value()));
+    }
+    std::ofstream log(options.output / L"probe.jsonl", std::ios::binary);
+    if (!log)
+        throw Error("output_failed", "Cannot open probe.jsonl.");
+
+    const Emit emit = [&](const ProbeEvent& event) {
+        log << event.json << '\n' << std::flush;
+        if (!log)
+            throw Error("output_failed", "Cannot write probe.jsonl.");
+        if (event.type != "frame") {
+            std::cout << event.json << '\n' << std::flush;
+            if (!std::cout)
+                throw Error("output_failed", "Cannot write to standard output.");
+        }
+    };
+    const auto record_failure = [&](const Error& error) {
+        emit({"failed", event_json("failed", ",\"error\":{\"code\":" + quote_json(error.code) +
+                                   ",\"message\":" + quote_json(error.what()) + "}")});
+    };
+    try {
+        run_logged(options, capture_worker, models, emit);
+    } catch (const Error& error) {
+        record_failure(error);
+        throw;
+    } catch (const std::exception&) {
+        record_failure(Error("internal_error", "Unexpected local system failure."));
+        throw;
+    }
 }
 
 void show_error(const Error& error) {

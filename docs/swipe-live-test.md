@@ -59,7 +59,8 @@ stronghold-probe.exe --mode hover|swipe --output <新目录> --maa-root <MAA 目
 
 - 独立工程 `stronghold-probe.vcxproj`。`stronghold-capture.exe` 仍然没有任何会发送输入的命令。
 - 清单声明 `requireAdministrator`。采集仍由同目录的 `stronghold-capture.exe --worker` 执行。
-- 启动时依次加载模型、注册热键、选择窗口，最后建立输出目录。任何一步失败都直接退出，不进入循环。热键被其他程序占用也算失败。
+- 启动时依次加载模型、建立输出目录和 `probe.jsonl`、注册热键、选择窗口。任何一步失败都退出，不进入循环。热键被其他程序占用也算失败。
+- 游戏被其他窗口遮挡时最多等 15 秒，其他窗口问题立即失败。`started` 事件表示已就绪；建立日志之后的失败记为 `failed` 事件，含错误代码。
 - 两个路径都必须是绝对路径。提权启动不一定保留调用方的工作目录。
 - 输出目录已存在则拒绝启动，避免覆盖以前的证据。
 - 提权后控制台是新窗口。只有探针自己使用该窗口时，退出前等待用户按 Enter，否则看不到错误信息。
