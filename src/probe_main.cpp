@@ -187,7 +187,8 @@ Window wait_for_window() {
 
 using Emit = std::function<void(const ProbeEvent&)>;
 
-void run_logged(const ProbeOptions& options, const fs::path& capture_worker, OcrModels& models, const Emit& emit) {
+void run_logged(const ProbeOptions& options, const fs::path& capture_worker, OcrModels& models, const Emit& emit,
+                bool& button_may_be_down) {
     const auto emit_event = [&](std::string_view type, const std::string& fields) {
         emit({type, event_json(type, fields)});
     };
@@ -229,6 +230,7 @@ void run_logged(const ProbeOptions& options, const fs::path& capture_worker, Ocr
         emit
     };
 
+    button_may_be_down = true;
     emit_event("started", started_fields(options, window, general, characters));
     std::exception_ptr failure;
     const char* end_name = "error";
@@ -241,6 +243,7 @@ void run_logged(const ProbeOptions& options, const fs::path& capture_worker, Ocr
     std::optional<bool> down;
     try {
         down = mouse->left_button_down();
+        button_may_be_down = *down;
         if (*down)
             std::cerr << "The left button is still down. Click the left button once by hand.\n";
     } catch (...) {
@@ -258,7 +261,8 @@ void run_logged(const ProbeOptions& options, const fs::path& capture_worker, Ocr
         std::rethrow_exception(failure);
 }
 
-void run_session(const ProbeOptions& options) {
+// hold_console is cleared when probe.jsonl says how the session ended and nothing is left for the user to do.
+void run_session(const ProbeOptions& options, bool& hold_console) {
     std::error_code output_error;
     if (fs::exists(fs::symlink_status(options.output, output_error)))
         throw Error("output_exists", "The probe output directory already exists.");
@@ -291,12 +295,15 @@ void run_session(const ProbeOptions& options) {
                 throw Error("output_failed", "Cannot write to standard output.");
         }
     };
+    bool button_may_be_down = false;
     const auto record_failure = [&](const Error& error) {
         emit({"failed", event_json("failed", ",\"error\":{\"code\":" + quote_json(error.code) +
                                    ",\"message\":" + quote_json(error.what()) + "}")});
+        hold_console = button_may_be_down;
     };
     try {
-        run_logged(options, capture_worker, models, emit);
+        run_logged(options, capture_worker, models, emit, button_may_be_down);
+        hold_console = button_may_be_down;
     } catch (const Error& error) {
         record_failure(error);
         throw;
@@ -325,23 +332,24 @@ void wait_for_console_enter() {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    bool hold_console = true;
     try {
         if (argc == 1 || (argc == 2 && std::wstring_view(argv[1]) == L"--help")) {
             std::cout << "stronghold-probe.exe --mode hover|swipe --output <absolute new directory> "
                          "--maa-root <absolute MAA directory> [--stop-after-moves <k>]\n"
                          "F8 triggers one action in the foreground game. F9 stops the session.\n";
         } else {
-            run_session(parse_probe_options(std::vector<std::wstring>(argv + 1, argv + argc)));
+            run_session(parse_probe_options(std::vector<std::wstring>(argv + 1, argv + argc)), hold_console);
         }
     } catch (const Error& error) {
         show_error(error);
-        wait_for_console_enter();
+        if (hold_console) wait_for_console_enter();
         return 2;
     } catch (const std::exception&) {
         show_error(Error("internal_error", "Unexpected local system failure."));
-        wait_for_console_enter();
+        if (hold_console) wait_for_console_enter();
         return 2;
     }
-    wait_for_console_enter();
+    if (hold_console) wait_for_console_enter();
     return 0;
 }
