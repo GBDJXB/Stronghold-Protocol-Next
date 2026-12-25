@@ -35,7 +35,8 @@ std::optional<ConfirmedClickState> confirmed_state(const Window& window, const F
 - `version` 直接取 `SynthesisState::version`，`view_position` 取合成层发布的值。视图位置变化时合成层已经让版本加一，不另设计数。
 - `transitions` 和 `network_outcomes` 为空。首版没有点击转移。
 - 划动退化为单击并打开盟约浮层时，状态变为 `special.covenant_overlay`，按已有规则立即以 `unexpected_state` 暂停。
-- 划动期间开战或战斗结束，状态 ID 改变，同样暂停。测试时应避开这两个时刻。
+- 战斗中剩余敌人（总数减已计数）少于 4 个时不提供划动，读不出时也不提供。游戏在战斗结束后不响应拖动，转场画面也无法确认，而确认约需 3 秒。漏过的敌人仍算在剩余数内，所以有漏怪或击杀很快时，战斗仍可能在确认前结束。
+- 划动期间开战或战斗结束，状态 ID 改变或画面无法确认，同样暂停。测试时应避开这两个时刻。
 
 ## 探针
 

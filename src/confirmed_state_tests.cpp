@@ -17,6 +17,7 @@ FrameObservation frame(int at, Stage stage = Stage::Rest, Alignment alignment = 
     result.screen = {ScreenCategory::OrdinaryInGame, std::nullopt, "ordinary"};
     result.round = 5;
     result.stage = stage;
+    if (stage == Stage::Combat) result.enemies_left = 4;
     result.covenant_bar = CovenantBarView{alignment, alignment == Alignment::LeftAligned ? 570.0 : 630.0};
     return result;
 }
@@ -51,6 +52,18 @@ void assembly() {
                    result->swipe_transitions.front().source_state == result->id,
                    "A left-aligned rest or combat state must offer only to_end.");
         }
+    }
+    for (const std::optional<int> left : {std::optional<int>{}, {0}, {3}, {4}, {30}}) {
+        Session combat;
+        combat.add(frame(1, Stage::Combat));
+        auto ending = frame(2, Stage::Combat);
+        ending.enemies_left = left;
+        combat.add(ending);
+        const auto result = confirmed_state(window, ending, combat.state);
+        expect(result && result->view_position == ViewPositionId{"left_aligned"},
+               "Combat near its end must still be confirmed with its view.");
+        expect(result->swipe_transitions.size() == (left >= 4 ? 1U : 0U),
+               "Combat must offer a swipe only while at least four enemies are left.");
     }
     Session session;
     session.add(frame(1));
