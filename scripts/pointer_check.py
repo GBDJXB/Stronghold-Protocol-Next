@@ -43,6 +43,11 @@ class Unusable(Exception):
     """The session cannot be checked. The message says why."""
 
 
+def exceeds(value: float, limit: float) -> bool:
+    """Scaled pixel distances carry float noise, and a value equal to the limit passes."""
+    return value > limit + 1e-9
+
+
 @dataclasses.dataclass
 class Sample:
     """One capture taken while the cursor should rest on a commanded client point."""
@@ -301,14 +306,14 @@ def check_hover(session: Session) -> tuple[dict, Template | None, list[float] | 
     offset = [float(value) for value in np.median(offsets, axis=0)]
     result["largest_displacement_error"] = round(largest, 2)
     result["offset"] = [round(value, 2) for value in offset]
-    if largest > MAX_DISPLACEMENT_ERROR:
+    if exceeds(largest, MAX_DISPLACEMENT_ERROR):
         failures.append(f"a measured displacement differs from the command by {largest:.2f}, "
                         f"the limit is {MAX_DISPLACEMENT_ERROR}")
-    if math.hypot(*offset) > MAX_OFFSET:
+    if exceeds(math.hypot(*offset), MAX_OFFSET):
         failures.append(f"the fingertip is {math.hypot(*offset):.2f} from the commanded point, the limit is {MAX_OFFSET}")
     if result["bar_shift"] is None:
         failures.append("the covenant bar was never read")
-    elif result["bar_shift"] > MAX_BAR_SHIFT:
+    elif exceeds(result["bar_shift"], MAX_BAR_SHIFT):
         failures.append(f"the covenant bar moved by {result['bar_shift']:.2f}, the limit is {MAX_BAR_SHIFT}")
     return {"passed": not failures, "failures": failures, **result}, template, offset
 
@@ -327,11 +332,12 @@ def check_swipe(session: Session, hover: Session) -> dict:
     rows = measure(session, samples, template)
     failures = []
     for row in rows:
-        row["error"] = row["offset"] and round(math.dist(row["offset"], offset), 2)
-        if row["error"] is None:
+        error = None if row["offset"] is None else math.dist(row["offset"], offset)
+        row["error"] = None if error is None else round(error, 2)
+        if error is None:
             failures.append(f"swipe {row['action']}: the cursor was not found in {row['capture']}")
-        elif row["error"] > MAX_DISPLACEMENT_ERROR:
-            failures.append(f"swipe {row['action']}: the cursor is {row['error']} from the expected point "
+        elif exceeds(error, MAX_DISPLACEMENT_ERROR):
+            failures.append(f"swipe {row['action']}: the cursor is {round(error, 4)} from the expected point "
                             f"in {row['capture']}, the limit is {MAX_DISPLACEMENT_ERROR}")
     checked = {row["action"] for row in rows}
     failures += [f"swipe {n}: no usable capture" for n in range(1, swipes + 1) if n not in checked]

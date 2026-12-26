@@ -37,8 +37,9 @@ def background(width, height):
 class Probe:
     """Writes a session the way stronghold-probe does. drawn maps a client point to the drawn fingertip."""
 
-    def __init__(self, directory, mode, width=1920, drawn=lambda point: point, visible=True):
-        self.directory, self.width, self.height = Path(directory), width, width * 9 // 16
+    def __init__(self, directory, mode, width=1920, drawn=lambda point: point, visible=True, height=None):
+        self.directory, self.width = Path(directory), width
+        self.height = width * 9 // 16 if height is None else height
         self.scale, self.drawn, self.visible = width / 1920, drawn, visible
         self.empty = background(self.width, self.height)
         self.events = [{"type": "started", "mode": mode, "window": {"client_rect": {
@@ -184,6 +185,23 @@ class PointerCheckTest(unittest.TestCase):
         self.assertEqual((code, len(result["failures"])), (1, 2))
         self.assertIn("5.0 from the expected point", result["failures"][0])
         self.assertEqual(result["failures"][1], "swipe 2: no usable capture")
+
+    def test_swipe_compares_unrounded_error(self):
+        hover = self.hover_session(width=1916, height=1080).save()
+        probe = Probe(self.root / "swipe", "swipe", width=1916, height=1080, drawn=lambda p: (p[0] + 2, p[1]))
+        probe.capture("frame", probe.swipe(POINTS[0], POINTS[1], POINTS[1]))
+        code, result = self.run_check("swipe", probe.save(), "--hover", hover)
+        self.assertEqual(code, 1)
+        self.assertEqual(result["samples"][0]["error"], 2.0)
+        self.assertIn("2.0042 from the expected point", result["failures"][0])
+
+    def test_swipe_error_equal_to_the_limit_passes(self):
+        # 7 / 1.5 - 4 / 1.5 is slightly more than 2 in floating point.
+        hover = self.hover_session(width=2880, drawn=lambda p: (p[0] + 4, p[1])).save()
+        probe = Probe(self.root / "swipe", "swipe", width=2880, drawn=lambda p: (p[0] + 7, p[1]))
+        probe.capture("frame", probe.swipe(POINTS[0], POINTS[1], POINTS[1]))
+        code, result = self.run_check("swipe", probe.save(), "--hover", hover)
+        self.assertEqual((code, result["failures"], result["samples"][0]["error"]), (0, [], 2.0))
 
     def test_unusable_sessions(self):
         hover = self.hover_session().save()
