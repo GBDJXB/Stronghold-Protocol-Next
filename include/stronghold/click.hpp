@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -168,6 +169,8 @@ struct SwipeRequest {
     ClickStateId state_id;
     std::uint64_t state_version = 0;
     ClickTransitionId transition_id;
+    // Latest time to press in the ClickClock domain. Max means no limit.
+    ClickMonotonicTime press_by_100ns = std::numeric_limits<ClickMonotonicTime>::max();
 };
 
 struct SwipeStep {
@@ -359,6 +362,7 @@ struct SwipeSubmission {
     const ClickRequestId request_id;
     const SwipeTransition transition;
     const ClickMonotonicTime step_100ns;
+    const ClickMonotonicTime press_by_100ns = std::numeric_limits<ClickMonotonicTime>::max();
 };
 
 enum class SwipeWait {

@@ -99,7 +99,7 @@ private:
     InputReport normalize_client_point(const Window& window, ClientPoint point,
                                        ScreenPoint& screen, NormalizedPoint& normalized);
     InputReport move_and_settle(const Window& window, ClientPoint point, ScreenPoint& screen) noexcept;
-    InputReport press_at(const Window& window, ClientPoint point) noexcept;
+    InputReport press_at(const Window& window, ClientPoint point, ClickMonotonicTime press_by) noexcept;
     InputReport release_button() noexcept;
 
     MouseOs& os_;

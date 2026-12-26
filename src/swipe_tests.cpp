@@ -57,6 +57,7 @@ struct InputCall {
     std::uintptr_t submission;
     Time deadline;
     Time frozen_step;
+    Time press_by;
 };
 
 enum class Wake { on_time, early, late, failed, stopped, reached_with_stop };
@@ -169,7 +170,8 @@ private:
             if (log_size_ == log_.size()) std::abort();
             log_[log_size_++] = {kind, clock_.time.load(), point,
                                  reinterpret_cast<std::uintptr_t>(submission), deadline,
-                                 submission ? submission->step_100ns : 0};
+                                 submission ? submission->step_100ns : 0,
+                                 submission ? submission->press_by_100ns : 0};
         }
         if (block_at == kind && !entered.exchange(true))
             unblock.wait(false);
@@ -626,6 +628,20 @@ void test_swipe_emergency_stop() {
     }
 }
 
+void test_swipe_press_deadline() {
+    for (const bool with_deadline : {false, true}) {
+        SwipeFixture fixture;
+        fixture.seed();
+        auto request = fixture.request();
+        if (with_deadline) request.press_by_100ns = ms(1200);
+        const auto expected = with_deadline ? ms(1200) : std::numeric_limits<Time>::max();
+        expect_submitted(fixture.workflow.swipe(request));
+        const auto presses = fixture.input.calls(CallKind::press);
+        expect(presses.size() == 1 && presses.front().press_by == expected,
+               "The press must receive the request deadline or the default of no limit.");
+    }
+}
+
 void test_swipe_timing() {
     for (const auto step : {ms(10), ms(13)}) {
         SwipeFixture fixture;
@@ -963,6 +979,7 @@ void test_swipe_workflow() {
     test_swipe_admission();
     test_swipe_release_guarantee();
     test_swipe_emergency_stop();
+    test_swipe_press_deadline();
     test_swipe_timing();
     test_swipe_mutual_exclusion();
     test_swipe_confirmation();

@@ -145,7 +145,7 @@ InputReport SendInputAdapter::hover(const Window& window, ClientPoint point) noe
     return move_and_settle(window, point, screen);
 }
 
-InputReport SendInputAdapter::press_at(const Window& window, ClientPoint point) noexcept {
+InputReport SendInputAdapter::press_at(const Window& window, ClientPoint point, ClickMonotonicTime press_by) noexcept {
     ScreenPoint screen;
     const auto position = move_and_settle(window, point, screen);
     if (position.outcome != InputOutcome::applied)
@@ -155,6 +155,8 @@ InputReport SendInputAdapter::press_at(const Window& window, ClientPoint point) 
         const auto settled_target = check_press_target(window);
         if (settled_target.outcome != InputOutcome::applied)
             return settled_target;
+        if (clock_.now_100ns() > press_by)
+            return {InputOutcome::not_applied, "press_expired"};
         if (emergency_stop_.load())
             return {InputOutcome::not_applied, "emergency_stop"};
         const auto down = insert_event([&] { return os_.left_down(); });
@@ -167,7 +169,7 @@ InputReport SendInputAdapter::press_at(const Window& window, ClientPoint point) 
 }
 
 InputReport SendInputAdapter::press(const SwipeSubmission& submission) noexcept {
-    return press_at(submission.window, submission.transition.path.start);
+    return press_at(submission.window, submission.transition.path.start, submission.press_by_100ns);
 }
 
 InputReport SendInputAdapter::move(const SwipeSubmission& submission, ClientPoint point) noexcept {
@@ -212,7 +214,7 @@ InputReport SendInputAdapter::release(const SwipeSubmission&) noexcept {
 }
 
 InputReport SendInputAdapter::press(const ClickSubmission& submission) noexcept {
-    return press_at(submission.window, submission.point);
+    return press_at(submission.window, submission.point, std::numeric_limits<ClickMonotonicTime>::max());
 }
 
 InputReport SendInputAdapter::release(const ClickSubmission&) noexcept {

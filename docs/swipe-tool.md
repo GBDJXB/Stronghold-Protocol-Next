@@ -16,9 +16,9 @@
 | `SwipePath` | 可信定义 | `start`、`end`（客户区物理像素）和 `travel`（移动时长）。每条转移给定唯一、有方向的路径。 |
 | `SwipeEffect` | 可信定义 | 二选一：`EnterState{target_state}` 要求换到目标状态；`ShiftView{from, to}` 要求状态不变，视图位置从 `from` 移到 `to`。 |
 | `ViewPositionId` | 识别结果 | 同一状态下可滚动视图的离散位置，例如盟约栏首个完整可见的盟约槽位。只做相等比较。 |
-| `SwipeRequest` | 请求 | 沿用 `ClickRequest` 的请求 ID、目标窗口、状态 ID 与版本、转移 ID。不含坐标、时序或成功条件。 |
+| `SwipeRequest` | 请求 | 沿用 `ClickRequest` 的请求 ID、目标窗口、状态 ID 与版本、转移 ID。`press_by_100ns` 是 `ClickClock` 域的最晚按下时间，默认不限。不含坐标、移动时序或成功条件。 |
 | `SwipeStep` | 派生数据 | `plan_swipe(path, step)` 的纯函数结果：相对按下时刻的移动点序列，末点恰为 `path.end`。 |
-| `SwipeSubmission` | 准入记录 | 准入后不可变：复验后的窗口快照、请求 ID、转移副本、准入时冻结的适配器步距。每次 `press`、`move`、`release` 收到同一个对象。 |
+| `SwipeSubmission` | 准入记录 | 准入后不可变，包含复验后的窗口快照、请求 ID、转移副本、适配器步距和请求的 `press_by_100ns`。每次 `press`、`move`、`release` 收到同一个对象。 |
 | `InputReport` | 适配器结果 | `applied`、`not_applied`（确定未插入）或 `unknown`（可能已插入），附静态诊断码。 |
 | `SwipeTrace` | 事件 | 写入 `ClickEvent::swipe`：转移 ID、计划/送达/跳过的移动数、最后送达点、按下和释放结果、基线与观测到的视图位置、中断码。 |
 | `SwipeResult` | 结果 | 与 `ClickResult` 同构，`workflow_event` 语义相同。 |
@@ -126,7 +126,7 @@ release                                // 非 applied → 锁存 input_fault
 
 - 每次调用只插入一个事件，并检查返回的插入数。返回值只表示插入了几条；UIPI 拦截时不单独报告原因 [W1]。返回 0 报告 `not_applied`；调用异常或结果无法判定时报告 `unknown`。
 - 坐标先按正确的 DPI 换算到屏幕，再用 `MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK` 按虚拟桌面原点和尺寸做 64 位归一化，支持负原点 [W2]。不加 `VIRTUALDESK` 时绝对坐标只映射主屏；MAA 的 Seize 方法就是按主屏归一化 [F5]。虚拟桌面取所有显示器矩形的并集，不用 `GetSystemMetrics(SM_*VIRTUALSCREEN)`：该函数不感知 DPI，per-monitor 线程不应使用 [W3]。每轴取 `ceil(p × 65536 / n)`；文档未规定系统反向换算的取整方式，此式在 `n < 32768` 时对向下取整和四舍五入都回到像素 `p`，实际落点由下述光标核对确认。
-- `press` 之前：要求目标窗口在前台；拒绝左键已处于按下状态或系统交换了左右键的环境；单独把光标移到起点并确认到位（最多 50 ms），再插入 `LEFTDOWN`。等待到位期间窗口、前台或按键状态可能变化，所以到位后重新做上述检查再按下。左键状态用 `GetAsyncKeyState(VK_LBUTTON)`，它读物理按键，交换左右键须另查 `SM_SWAPBUTTON` [W4]。
+- `press` 之前：要求目标窗口在前台；拒绝左键已处于按下状态或系统交换了左右键的环境；单独把光标移到起点并确认到位（最多 50 ms），再插入 `LEFTDOWN`。等待到位期间窗口、前台或按键状态可能变化，所以到位后重新做上述检查再按下。复验后若已超过 `press_by_100ns`，返回 `not_applied`（`press_expired`）。左键状态用 `GetAsyncKeyState(VK_LBUTTON)`，它读物理按键，交换左右键须另查 `SM_SWAPBUTTON` [W4]。
 - `move` 之前：核对窗口身份、客户区几何、可用性和前台，并确认当前光标与上一次送达位置一致（容差 2 px）。`SendInput` 是异步的，所以这项核对放在下一步之前，而不是插入之后立即读取。任一不符报告 `not_applied`，诊断码为 `window_changed`、`focus_lost` 或 `pointer_conflict`。光标不一致说明用户在划动期间动了鼠标。完整的用户输入避让机制仍按点击工具的约定留待后续设计。
 - `release`：只插入 `LEFTUP`，不带移动标志。
 - 急停：适配器只读急停标志，在每次插入移动或 `LEFTDOWN` 之前和等待光标到位的每一轮读取，置位时报告 `not_applied`（`emergency_stop`）；`LEFTUP` 之前不读，释放照常发送。workflow 的急停检查仍然有效，适配器内的检查缩短复验耗时造成的空档。

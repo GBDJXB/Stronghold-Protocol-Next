@@ -37,8 +37,9 @@ def background(width, height):
 class Probe:
     """Writes a session the way stronghold-probe does. drawn maps a client point to the drawn fingertip."""
 
-    def __init__(self, directory, mode, width=1920, drawn=lambda point: point, visible=True):
-        self.directory, self.width, self.height = Path(directory), width, width * 9 // 16
+    def __init__(self, directory, mode, width=1920, drawn=lambda point: point, visible=True, height=None):
+        self.directory, self.width = Path(directory), width
+        self.height = width * 9 // 16 if height is None else height
         self.scale, self.drawn, self.visible = width / 1920, drawn, visible
         self.empty = background(self.width, self.height)
         self.events = [{"type": "started", "mode": mode, "window": {"client_rect": {
@@ -184,6 +185,54 @@ class PointerCheckTest(unittest.TestCase):
         self.assertEqual((code, len(result["failures"])), (1, 2))
         self.assertIn("5.0 from the expected point", result["failures"][0])
         self.assertEqual(result["failures"][1], "swipe 2: no usable capture")
+
+    def test_swipe_compares_unrounded_error(self):
+        hover = self.hover_session(width=1916, height=1080).save()
+        probe = Probe(self.root / "swipe", "swipe", width=1916, height=1080, drawn=lambda p: (p[0] + 2, p[1]))
+        probe.capture("frame", probe.swipe(POINTS[0], POINTS[1], POINTS[1]))
+        code, result = self.run_check("swipe", probe.save(), "--hover", hover)
+        self.assertEqual(code, 1)
+        self.assertEqual(result["samples"][0]["error"], 2.0)
+        self.assertIn("2.0042 from the expected point", result["failures"][0])
+
+    def test_swipe_error_equal_to_the_limit_passes(self):
+        # 7 / 1.5 - 4 / 1.5 is slightly more than 2 in floating point.
+        hover = self.hover_session(width=2880, drawn=lambda p: (p[0] + 4, p[1])).save()
+        probe = Probe(self.root / "swipe", "swipe", width=2880, drawn=lambda p: (p[0] + 7, p[1]))
+        probe.capture("frame", probe.swipe(POINTS[0], POINTS[1], POINTS[1]))
+        code, result = self.run_check("swipe", probe.save(), "--hover", hover)
+        self.assertEqual((code, result["failures"], result["samples"][0]["error"]), (0, [], 2.0))
+
+    def test_oversized_number_in_the_log_is_unusable(self):
+        (self.root / "probe.jsonl").write_text('{"type": "started", "at": ' + "1" * 5000 + "}", encoding="utf-8")
+        code, result = self.run_check("hover", str(self.root))
+        self.assertEqual(code, 2)
+        self.assertIn("line 1", result["error"])
+
+    def test_malformed_log_events_are_unusable(self):
+        client_rect = {"left": 10, "top": 20, "width": 1920, "height": 1080}
+        started = {"type": "started", "mode": "hover", "window": {"client_rect": client_rect}}
+        cases = [
+            ([started, {"type": "frame", "record_id": "c1", "capture": "c1", "cursor_before": None}], "line 2", "frame"),
+            ([started, {"type": "hover", "index": True, "outcome": "applied", "point": {"x": 1, "y": 2}}], "line 2", "hover"),
+            ([[]], "line 1", "event type"),
+            ([{**started, "window": {"client_rect": {**client_rect, "width": 0}}}], "line 1", "started"),
+        ]
+        for events, line, kind in cases:
+            with self.subTest(kind=kind):
+                (self.root / "probe.jsonl").write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+                code, result = self.run_check("hover", str(self.root))
+                self.assertEqual(code, 2)
+                self.assertIn(line, result["error"])
+                self.assertIn(kind, result["error"])
+
+    def test_missing_lattice_x_is_unusable(self):
+        probe = self.hover_session()
+        state = probe.directory / "states" / "c1.json"
+        state.write_text('{"covenant_bar": {}}', encoding="utf-8")
+        code, result = self.run_check("hover", probe.save())
+        self.assertEqual(code, 2)
+        self.assertIn("covenant_bar.lattice_x", result["error"])
 
     def test_unusable_sessions(self):
         hover = self.hover_session().save()

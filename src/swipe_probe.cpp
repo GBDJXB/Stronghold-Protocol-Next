@@ -11,6 +11,7 @@ namespace {
 
 constexpr std::array<ClientPoint, 4> kHoverReference{{{1370, 132}, {550, 132}, {540, 100}, {1380, 160}}};
 constexpr ClickMonotonicTime kRequestLifetime = 3000 * k100nsPerMs;
+constexpr ClickMonotonicTime kPressFrameLifetime = 1000 * k100nsPerMs;
 constexpr auto kCaptureRetryDelay = std::chrono::milliseconds(500);
 
 const char* name(ClickPhase phase) {
@@ -222,13 +223,19 @@ public:
             if (const auto end = finish_if_stopped(rechecked.changed))
                 return *end;
             if (rechecked.source_time) {
+                if (request_expired(*pressed)) {
+                    drop(*pressed, "request_expired");
+                    continue;
+                }
                 // Emitting the recheck can block on the log file.
                 const auto age = age_ms(clock_.now_100ns(), *rechecked.source_time);
                 if (!age || *age > kMaxPressFrameAgeMs) {
                     drop(*pressed, "recheck_stale");
                     continue;
                 }
-                act(*state, *rechecked.source_time);
+                const auto press_by = std::min(static_cast<ClickMonotonicTime>(*rechecked.source_time) + kPressFrameLifetime,
+                                               *pressed + kRequestLifetime);
+                act(*state, *rechecked.source_time, press_by);
                 if (const auto end = finish_if_stopped())
                     return *end;
             }
@@ -314,10 +321,14 @@ private:
              ",\"cursor_before\":" + cursor_json(capture->before) + ",\"cursor_after\":" + cursor_json(capture->after));
     }
 
+    bool request_expired(ClickMonotonicTime pressed) const {
+        const auto now = clock_.now_100ns();
+        return pressed <= now && now - pressed > kRequestLifetime;
+    }
+
     const char* drop_reason(ClickMonotonicTime pressed, const std::optional<ConfirmedClickState>& state,
                             const std::optional<std::string>& observe_code) const {
-        const auto now = clock_.now_100ns();
-        if (pressed <= now && now - pressed > kRequestLifetime)
+        if (request_expired(pressed))
             return "request_expired";
         if (workflow_.phase() != ClickPhase::idle)
             return "workflow_busy";
@@ -340,7 +351,7 @@ private:
              ",\"source_time_100ns\":" + (source > 0 ? time_json(static_cast<ClickMonotonicTime>(source)) : "null"));
     }
 
-    Rechecked recheck(Capture& confirmed, ClickMonotonicTime pressed) const {
+    Rechecked recheck(const Capture& confirmed, ClickMonotonicTime pressed) const {
         fs::path path;
         while (!stop_.load()) {
             try {
@@ -348,8 +359,7 @@ private:
                 break;
             } catch (const AdmissionError& error) {
                 ports_.wait(error.retry_after);
-                const auto now = clock_.now_100ns();
-                if (pressed <= now && now - pressed > kRequestLifetime) {
+                if (request_expired(pressed)) {
                     drop(pressed, "request_expired");
                     return {};
                 }
@@ -369,10 +379,12 @@ private:
         std::int64_t source = 0;
         std::optional<PressRecheck> result;
         try {
-            auto latest = ports_.load(path);
-            confirmed.window = latest.capture.window = window_;
+            const auto latest = ports_.load(path);
             source = latest.capture.frame.source_time_100ns;
-            result = recheck_before_press(confirmed, latest.capture, static_cast<std::int64_t>(clock_.now_100ns()));
+            if (!same_source(window_, confirmed.window))
+                result = PressRecheck{RecheckOutcome::SourceChanged, {}, {}};
+            else
+                result = recheck_before_press(confirmed, latest.capture, static_cast<std::int64_t>(clock_.now_100ns()));
         } catch (const Error& error) {
             emit("frame_failed", ",\"capture\":" + path_json(path) + error_fields(error));
         } catch (const std::exception&) {
@@ -391,7 +403,7 @@ private:
         return {source};
     }
 
-    void act(const ConfirmedClickState& state, std::int64_t recheck_time) {
+    void act(const ConfirmedClickState& state, std::int64_t recheck_time, ClickMonotonicTime press_by) {
         if (mode_ == ProbeMode::Hover) {
             const auto point = points_[next_hover_];
             const auto report = ports_.hover(point);
@@ -405,7 +417,7 @@ private:
         } else {
             const auto& transition = state.swipe_transitions.front();
             swipe_.clear();
-            const auto result = workflow_.swipe({unique_id(), window_, state.id, state.version, transition.id});
+            const auto result = workflow_.swipe({unique_id(), window_, state.id, state.version, transition.id, press_by});
             emit("swipe", swipe_fields(result, transition.path, recheck_time, swipe_.calls()));
         }
     }

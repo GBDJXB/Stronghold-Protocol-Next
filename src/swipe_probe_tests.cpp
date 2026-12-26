@@ -34,6 +34,7 @@ public:
     InputReport move_report{InputOutcome::applied, "fake_move"};
     InputReport release_report{InputOutcome::applied, "fake_release"};
     const SwipeSubmission* last_submission = nullptr;
+    ClickMonotonicTime press_by = 0;
     ClientPoint last_move;
     bool running_inside_press = false, running_inside_release = false;
     int unexpected_clicks = 0, presses = 0, releases = 0;
@@ -52,6 +53,7 @@ public:
     InputReport press(const SwipeSubmission& submission) noexcept override {
         ++presses;
         last_submission = &submission;
+        press_by = submission.press_by_100ns;
         running_inside_press = recorder->gesture_running();
         return press_report;
     }
@@ -81,7 +83,7 @@ private:
     const std::atomic_bool& stop_;
 };
 
-enum class Fault { None, Unknown, Overlay, MissingTime, Analyze, Load, Size, Capture, Throttled, Changed, Closed, Storage };
+enum class Fault { None, Unknown, Overlay, MissingTime, Analyze, Load, Size, Pid, Capture, Throttled, Changed, Closed, Storage };
 
 struct Shot {
     int center = 570;
@@ -190,6 +192,8 @@ private:
         capture.frame.source_time_100ns = shot.fault == Fault::MissingTime ? 0 : times_.at(index);
         if (shot.fault == Fault::Size)
             --capture.frame.width;
+        if (shot.fault == Fault::Pid)
+            ++capture.window.pid;
         return {std::to_string(index), path, std::move(capture), {}, {}};
     }
 
@@ -311,6 +315,7 @@ void rejected_rechecks() {
         {{.strip_change = 11}, "recheck_strip_changed"},
         {{.age = 801 * k100nsPerMs}, "recheck_stale"},
         {{.fault = Fault::Size}, "recheck_source_changed"},
+        {{.fault = Fault::Pid}, "recheck_source_changed"},
         {{.fault = Fault::Capture}, "recheck_unavailable"},
         {{.fault = Fault::Load}, "recheck_unavailable"},
     };
@@ -322,6 +327,14 @@ void rejected_rechecks() {
                "A failed recheck must consume the request without input.");
     }
 
+    Session wrong_target({{}, {.press = true, .fault = Fault::Pid}, {.fault = Fault::Pid},
+                          {.stop_during_analysis = true}, {}, {}});
+    stopped(wrong_target);
+    const auto source_drops = wrong_target.lines("request_dropped");
+    expect(wrong_target.input.presses == 0 && source_drops.size() == 1 &&
+           has(source_drops[0], "\"reason\":\"recheck_source_changed\""),
+           "Matching capture identities must still match the probe target.");
+
     Session slow_log({{}, {.press = true}, {}, {.stop_during_analysis = true}, {}, {}});
     slow_log.on_event = [&](const ProbeEvent& event) {
         if (event.type == "recheck")
@@ -331,6 +344,28 @@ void rejected_rechecks() {
     const auto drops = slow_log.lines("request_dropped");
     expect(slow_log.input.presses == 0 && drops.size() == 1 && has(drops[0], "recheck_stale"),
            "A recheck whose event stalls the loop may become stale before the press.");
+}
+
+void press_deadlines() {
+    for (const auto mode : {ProbeMode::Swipe, ProbeMode::Hover}) {
+        Session expired({{}, {.press = true, .press_age = 2900 * k100nsPerMs}, {},
+                         {.stop_during_analysis = true}, {}, {}});
+        stopped(expired, ProbeEnd::EmergencyStop, mode);
+        const auto drops = expired.lines("request_dropped");
+        expect(expired.input.presses == 0 && expired.hovers.empty() && drops.size() == 1 &&
+               has(drops[0], "\"reason\":\"request_expired\""),
+               "An F8 request that expired during a successful recheck must be dropped once.");
+    }
+
+    for (const auto press_age : {0 * k100nsPerMs, 2500 * k100nsPerMs}) {
+        Session session({{}, {.press = true, .press_age = press_age}, {},
+                         {.stop_during_analysis = true}, {}, {}});
+        const auto start = session.clock.now;
+        stopped(session);
+        const auto expected = start + (press_age == 0 ? 2499 : 1500) * k100nsPerMs;
+        expect(session.input.presses == 1 && session.input.press_by == expected,
+               "The earlier of the frame and request deadlines must reach the press, including exactly 3000 ms.");
+    }
 }
 
 void emergency_and_pause() {
@@ -519,6 +554,7 @@ void run_swipe_probe_tests() {
     swipe_round_trip();
     dropped_requests();
     rejected_rechecks();
+    press_deadlines();
     emergency_and_pause();
     capture_errors();
     hover_sequence();

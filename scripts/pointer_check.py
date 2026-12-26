@@ -43,6 +43,31 @@ class Unusable(Exception):
     """The session cannot be checked. The message says why."""
 
 
+POINT = {"x": int, "y": int}
+MAYBE_POINT = (POINT, type(None))
+CAPTURE_FIELDS = {"capture": str, "cursor_before": MAYBE_POINT, "cursor_after": MAYBE_POINT}
+EVENT_FIELDS = {
+    "started": {"mode": str, "window": {"client_rect": dict.fromkeys(("left", "top", "width", "height"), int)}},
+    "hover": {"index": int, "outcome": str, "point": POINT},
+    "swipe": {"path": {"start": POINT}, "trace": {"press": str, "last_applied_point": MAYBE_POINT}},
+    "frame": {**CAPTURE_FIELDS, "record_id": str},
+    "evidence": (CAPTURE_FIELDS, {"error": dict}),
+}
+
+
+def matches(value, shape) -> bool:
+    if isinstance(shape, dict):
+        return type(value) is dict and all(key in value and matches(value[key], field) for key, field in shape.items())
+    if isinstance(shape, tuple):
+        return any(matches(value, option) for option in shape)
+    return type(value) is shape
+
+
+def exceeds(value: float, limit: float) -> bool:
+    """Scaled pixel distances carry float noise, and a value equal to the limit passes."""
+    return value > limit + 1e-9
+
+
 @dataclasses.dataclass
 class Sample:
     """One capture taken while the cursor should rest on a commanded client point."""
@@ -74,10 +99,30 @@ class Session:
         self.directory = directory
         try:
             lines = (directory / "probe.jsonl").read_text(encoding="utf-8").splitlines()
-            self.events = [json.loads(line) for line in lines]
         except (OSError, ValueError) as error:
             raise Unusable(f"cannot read probe.jsonl in {directory}: {error}") from error
-        if not self.events or self.events[0].get("type") != "started":
+        self.events = []
+        for number, line in enumerate(lines, 1):
+            where = f"{directory}/probe.jsonl line {number}"
+            try:
+                event = json.loads(line)
+            except ValueError as error:
+                raise Unusable(f"{where}: invalid JSON (unknown event type): {error}") from error
+            if not matches(event, {"type": str}):
+                raise Unusable(f"{where}: expected an object with a string event type")
+            kind = event["type"]
+            shape = EVENT_FIELDS.get(kind, {})
+            if kind == "evidence":
+                # A line with a capture will be read as capture evidence.
+                shape = shape[0 if "capture" in event else 1]
+            if not matches(event, shape):
+                raise Unusable(f"{where}: invalid {kind} event fields")
+            if kind == "started":
+                rect = event["window"]["client_rect"]
+                if rect["width"] <= 0 or rect["height"] <= 0:
+                    raise Unusable(f"{where}: invalid started event client size")
+            self.events.append(event)
+        if not self.events or self.events[0]["type"] != "started":
             raise Unusable(f"{directory} has no started event")
         self.mode = self.events[0]["mode"]
         rect = self.events[0]["window"]["client_rect"]
@@ -248,11 +293,14 @@ def bar_shift(session: Session) -> float | None:
             continue
         path = session.directory / "states" / f"{event['record_id']}.json"
         try:
-            bar = json.loads(path.read_text(encoding="utf-8"))["covenant_bar"]
-        except (OSError, ValueError, KeyError) as error:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
             raise Unusable(f"cannot read the covenant bar in {path}: {error}") from error
-        if bar["lattice_x"] is not None:
-            positions.append(bar["lattice_x"])
+        if not matches(state, {"covenant_bar": {"lattice_x": (int, float, type(None))}}):
+            raise Unusable(f"invalid covenant_bar.lattice_x in {path}")
+        lattice_x = state["covenant_bar"]["lattice_x"]
+        if lattice_x is not None:
+            positions.append(lattice_x)
     return max(positions) - min(positions) if positions else None
 
 
@@ -301,14 +349,14 @@ def check_hover(session: Session) -> tuple[dict, Template | None, list[float] | 
     offset = [float(value) for value in np.median(offsets, axis=0)]
     result["largest_displacement_error"] = round(largest, 2)
     result["offset"] = [round(value, 2) for value in offset]
-    if largest > MAX_DISPLACEMENT_ERROR:
+    if exceeds(largest, MAX_DISPLACEMENT_ERROR):
         failures.append(f"a measured displacement differs from the command by {largest:.2f}, "
                         f"the limit is {MAX_DISPLACEMENT_ERROR}")
-    if math.hypot(*offset) > MAX_OFFSET:
+    if exceeds(math.hypot(*offset), MAX_OFFSET):
         failures.append(f"the fingertip is {math.hypot(*offset):.2f} from the commanded point, the limit is {MAX_OFFSET}")
     if result["bar_shift"] is None:
         failures.append("the covenant bar was never read")
-    elif result["bar_shift"] > MAX_BAR_SHIFT:
+    elif exceeds(result["bar_shift"], MAX_BAR_SHIFT):
         failures.append(f"the covenant bar moved by {result['bar_shift']:.2f}, the limit is {MAX_BAR_SHIFT}")
     return {"passed": not failures, "failures": failures, **result}, template, offset
 
@@ -327,11 +375,12 @@ def check_swipe(session: Session, hover: Session) -> dict:
     rows = measure(session, samples, template)
     failures = []
     for row in rows:
-        row["error"] = row["offset"] and round(math.dist(row["offset"], offset), 2)
-        if row["error"] is None:
+        error = None if row["offset"] is None else math.dist(row["offset"], offset)
+        row["error"] = None if error is None else round(error, 2)
+        if error is None:
             failures.append(f"swipe {row['action']}: the cursor was not found in {row['capture']}")
-        elif row["error"] > MAX_DISPLACEMENT_ERROR:
-            failures.append(f"swipe {row['action']}: the cursor is {row['error']} from the expected point "
+        elif exceeds(error, MAX_DISPLACEMENT_ERROR):
+            failures.append(f"swipe {row['action']}: the cursor is {round(error, 4)} from the expected point "
                             f"in {row['capture']}, the limit is {MAX_DISPLACEMENT_ERROR}")
     checked = {row["action"] for row in rows}
     failures += [f"swipe {n}: no usable capture" for n in range(1, swipes + 1) if n not in checked]
