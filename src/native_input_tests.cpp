@@ -386,6 +386,31 @@ void test_press_rechecks() {
     }
 }
 
+void test_press_deadline() {
+    constexpr auto deadline = ms(1001);
+    for (const auto after_check : {deadline, deadline + 1}) {
+        NativeFixture fixture;
+        const SwipeSubmission swipe{fixture.window, "drag", fixture.swipe_transition, ms(10), deadline};
+        fixture.os.on_swap_state = [&] {
+            if (fixture.os.cursor == kScreenStart) fixture.clock.time = after_check;
+        };
+        if (after_check == deadline) {
+            expect_report(fixture.adapter.press(swipe), InputOutcome::applied, "");
+            expect(fixture.os.inserted_buttons == std::vector{Call::left_down},
+                   "A swipe may press exactly at its deadline.");
+        } else {
+            expect_report(fixture.adapter.press(swipe), InputOutcome::not_applied, "press_expired");
+            expect(fixture.os.events.size() == 1 && fixture.os.events.front().action == Call::move_to &&
+                       fixture.os.inserted_buttons.empty(),
+                   "A deadline crossed during the second target check must prevent the button event.");
+
+            fixture.os.clear_trace();
+            expect_report(fixture.adapter.press(fixture.click), InputOutcome::applied, "");
+            expect(fixture.os.inserted_buttons == std::vector{Call::left_down}, "A click has no press deadline.");
+        }
+    }
+}
+
 void test_move() {
     {
         NativeFixture fixture;
@@ -626,6 +651,7 @@ void test_native_input() {
     test_normalization();
     test_press_and_click_down();
     test_press_rechecks();
+    test_press_deadline();
     test_move();
     test_release_and_click_up();
     test_wait_until();

@@ -189,7 +189,7 @@ SwipeResult ClickWorkflow::swipe(const SwipeRequest& request) {
     }
     pending.target = std::get<Window>(std::move(inspection));
     const SwipeSubmission submission{
-        pending.target, request.request_id, std::move(transition), step_100ns,
+        pending.target, request.request_id, std::move(transition), step_100ns, request.press_by_100ns,
     };
     auto execution = execute_swipe(submission, plan, std::move(*event.swipe));
 

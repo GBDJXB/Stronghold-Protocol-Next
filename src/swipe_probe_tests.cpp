@@ -34,6 +34,7 @@ public:
     InputReport move_report{InputOutcome::applied, "fake_move"};
     InputReport release_report{InputOutcome::applied, "fake_release"};
     const SwipeSubmission* last_submission = nullptr;
+    ClickMonotonicTime press_by = 0;
     ClientPoint last_move;
     bool running_inside_press = false, running_inside_release = false;
     int unexpected_clicks = 0, presses = 0, releases = 0;
@@ -52,6 +53,7 @@ public:
     InputReport press(const SwipeSubmission& submission) noexcept override {
         ++presses;
         last_submission = &submission;
+        press_by = submission.press_by_100ns;
         running_inside_press = recorder->gesture_running();
         return press_report;
     }
@@ -333,6 +335,18 @@ void rejected_rechecks() {
            "A recheck whose event stalls the loop may become stale before the press.");
 }
 
+void press_deadlines() {
+    for (const auto press_age : {0 * k100nsPerMs, 2500 * k100nsPerMs}) {
+        Session session({{}, {.press = true, .press_age = press_age}, {},
+                         {.stop_during_analysis = true}, {}, {}});
+        const auto start = session.clock.now;
+        stopped(session);
+        const auto expected = start + (press_age == 0 ? 2499 : 1500) * k100nsPerMs;
+        expect(session.input.presses == 1 && session.input.press_by == expected,
+               "The earlier of the frame and request deadlines must reach the press, including exactly 3000 ms.");
+    }
+}
+
 void emergency_and_pause() {
     Session idle({{}, {}});
     idle.stop.store(true);
@@ -519,6 +533,7 @@ void run_swipe_probe_tests() {
     swipe_round_trip();
     dropped_requests();
     rejected_rechecks();
+    press_deadlines();
     emergency_and_pause();
     capture_errors();
     hover_sequence();

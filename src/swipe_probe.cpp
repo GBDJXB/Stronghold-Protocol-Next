@@ -11,6 +11,7 @@ namespace {
 
 constexpr std::array<ClientPoint, 4> kHoverReference{{{1370, 132}, {550, 132}, {540, 100}, {1380, 160}}};
 constexpr ClickMonotonicTime kRequestLifetime = 3000 * k100nsPerMs;
+constexpr ClickMonotonicTime kPressFrameLifetime = 1000 * k100nsPerMs;
 constexpr auto kCaptureRetryDelay = std::chrono::milliseconds(500);
 
 const char* name(ClickPhase phase) {
@@ -228,7 +229,9 @@ public:
                     drop(*pressed, "recheck_stale");
                     continue;
                 }
-                act(*state, *rechecked.source_time);
+                const auto press_by = std::min(static_cast<ClickMonotonicTime>(*rechecked.source_time) + kPressFrameLifetime,
+                                               *pressed + kRequestLifetime);
+                act(*state, *rechecked.source_time, press_by);
                 if (const auto end = finish_if_stopped())
                     return *end;
             }
@@ -391,7 +394,7 @@ private:
         return {source};
     }
 
-    void act(const ConfirmedClickState& state, std::int64_t recheck_time) {
+    void act(const ConfirmedClickState& state, std::int64_t recheck_time, ClickMonotonicTime press_by) {
         if (mode_ == ProbeMode::Hover) {
             const auto point = points_[next_hover_];
             const auto report = ports_.hover(point);
@@ -405,7 +408,7 @@ private:
         } else {
             const auto& transition = state.swipe_transitions.front();
             swipe_.clear();
-            const auto result = workflow_.swipe({unique_id(), window_, state.id, state.version, transition.id});
+            const auto result = workflow_.swipe({unique_id(), window_, state.id, state.version, transition.id, press_by});
             emit("swipe", swipe_fields(result, transition.path, recheck_time, swipe_.calls()));
         }
     }
