@@ -43,6 +43,26 @@ class Unusable(Exception):
     """The session cannot be checked. The message says why."""
 
 
+POINT = {"x": int, "y": int}
+MAYBE_POINT = (POINT, type(None))
+CAPTURE_FIELDS = {"capture": str, "cursor_before": MAYBE_POINT, "cursor_after": MAYBE_POINT}
+EVENT_FIELDS = {
+    "started": {"mode": str, "window": {"client_rect": dict.fromkeys(("left", "top", "width", "height"), int)}},
+    "hover": {"index": int, "outcome": str, "point": POINT},
+    "swipe": {"path": {"start": POINT}, "trace": {"press": str, "last_applied_point": MAYBE_POINT}},
+    "frame": {**CAPTURE_FIELDS, "record_id": str},
+    "evidence": (CAPTURE_FIELDS, {"error": dict}),
+}
+
+
+def matches(value, shape) -> bool:
+    if isinstance(shape, dict):
+        return type(value) is dict and all(key in value and matches(value[key], field) for key, field in shape.items())
+    if isinstance(shape, tuple):
+        return any(matches(value, option) for option in shape)
+    return type(value) is shape
+
+
 def exceeds(value: float, limit: float) -> bool:
     """Scaled pixel distances carry float noise, and a value equal to the limit passes."""
     return value > limit + 1e-9
@@ -79,10 +99,30 @@ class Session:
         self.directory = directory
         try:
             lines = (directory / "probe.jsonl").read_text(encoding="utf-8").splitlines()
-            self.events = [json.loads(line) for line in lines]
         except (OSError, ValueError) as error:
             raise Unusable(f"cannot read probe.jsonl in {directory}: {error}") from error
-        if not self.events or self.events[0].get("type") != "started":
+        self.events = []
+        for number, line in enumerate(lines, 1):
+            where = f"{directory}/probe.jsonl line {number}"
+            try:
+                event = json.loads(line)
+            except ValueError as error:
+                raise Unusable(f"{where}: invalid JSON (unknown event type): {error}") from error
+            if not matches(event, {"type": str}):
+                raise Unusable(f"{where}: expected an object with a string event type")
+            kind = event["type"]
+            shape = EVENT_FIELDS.get(kind, {})
+            if kind == "evidence":
+                # A line with a capture will be read as capture evidence.
+                shape = shape[0 if "capture" in event else 1]
+            if not matches(event, shape):
+                raise Unusable(f"{where}: invalid {kind} event fields")
+            if kind == "started":
+                rect = event["window"]["client_rect"]
+                if rect["width"] <= 0 or rect["height"] <= 0:
+                    raise Unusable(f"{where}: invalid started event client size")
+            self.events.append(event)
+        if not self.events or self.events[0]["type"] != "started":
             raise Unusable(f"{directory} has no started event")
         self.mode = self.events[0]["mode"]
         rect = self.events[0]["window"]["client_rect"]
@@ -253,11 +293,14 @@ def bar_shift(session: Session) -> float | None:
             continue
         path = session.directory / "states" / f"{event['record_id']}.json"
         try:
-            bar = json.loads(path.read_text(encoding="utf-8"))["covenant_bar"]
-        except (OSError, ValueError, KeyError) as error:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
             raise Unusable(f"cannot read the covenant bar in {path}: {error}") from error
-        if bar["lattice_x"] is not None:
-            positions.append(bar["lattice_x"])
+        if not matches(state, {"covenant_bar": {"lattice_x": (int, float, type(None))}}):
+            raise Unusable(f"invalid covenant_bar.lattice_x in {path}")
+        lattice_x = state["covenant_bar"]["lattice_x"]
+        if lattice_x is not None:
+            positions.append(lattice_x)
     return max(positions) - min(positions) if positions else None
 
 

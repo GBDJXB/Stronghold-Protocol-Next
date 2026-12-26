@@ -203,6 +203,37 @@ class PointerCheckTest(unittest.TestCase):
         code, result = self.run_check("swipe", probe.save(), "--hover", hover)
         self.assertEqual((code, result["failures"], result["samples"][0]["error"]), (0, [], 2.0))
 
+    def test_oversized_number_in_the_log_is_unusable(self):
+        (self.root / "probe.jsonl").write_text('{"type": "started", "at": ' + "1" * 5000 + "}", encoding="utf-8")
+        code, result = self.run_check("hover", str(self.root))
+        self.assertEqual(code, 2)
+        self.assertIn("line 1", result["error"])
+
+    def test_malformed_log_events_are_unusable(self):
+        client_rect = {"left": 10, "top": 20, "width": 1920, "height": 1080}
+        started = {"type": "started", "mode": "hover", "window": {"client_rect": client_rect}}
+        cases = [
+            ([started, {"type": "frame", "record_id": "c1", "capture": "c1", "cursor_before": None}], "line 2", "frame"),
+            ([started, {"type": "hover", "index": True, "outcome": "applied", "point": {"x": 1, "y": 2}}], "line 2", "hover"),
+            ([[]], "line 1", "event type"),
+            ([{**started, "window": {"client_rect": {**client_rect, "width": 0}}}], "line 1", "started"),
+        ]
+        for events, line, kind in cases:
+            with self.subTest(kind=kind):
+                (self.root / "probe.jsonl").write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+                code, result = self.run_check("hover", str(self.root))
+                self.assertEqual(code, 2)
+                self.assertIn(line, result["error"])
+                self.assertIn(kind, result["error"])
+
+    def test_missing_lattice_x_is_unusable(self):
+        probe = self.hover_session()
+        state = probe.directory / "states" / "c1.json"
+        state.write_text('{"covenant_bar": {}}', encoding="utf-8")
+        code, result = self.run_check("hover", probe.save())
+        self.assertEqual(code, 2)
+        self.assertIn("covenant_bar.lattice_x", result["error"])
+
     def test_unusable_sessions(self):
         hover = self.hover_session().save()
         small = self.hover_session("small", width=1440)
