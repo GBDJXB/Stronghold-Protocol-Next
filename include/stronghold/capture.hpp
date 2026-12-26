@@ -51,6 +51,10 @@ struct Frame {
 
 std::int64_t monotonic_100ns();
 double frame_age_ms(const Frame& frame, std::int64_t now_100ns);
+// WGC stamps a frame with the display refresh it is composed for, so a new frame can be a few milliseconds
+// ahead of the clock. Waits for that moment. A time too far ahead is left for frame_age_ms to reject.
+void wait_until_presented(std::int64_t source_time_100ns, const std::function<std::int64_t()>& now_100ns,
+                          const std::function<void(std::chrono::microseconds)>& sleep);
 
 struct Attempt {
     std::string method, status, code, message;

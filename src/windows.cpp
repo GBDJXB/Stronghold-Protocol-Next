@@ -134,6 +134,14 @@ BOOL CALLBACK enum_windows_proc(HWND hwnd, LPARAM data) {
 }
 } // namespace
 
+fs::path executable_path() {
+    std::wstring buffer(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length == 0 || length >= buffer.size()) throw Error("executable_path", "Cannot locate executable.");
+    buffer.resize(length);
+    return fs::path(buffer);
+}
+
 bool rectangles_overlap(const ScreenRect& a, const ScreenRect& b) {
     return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }

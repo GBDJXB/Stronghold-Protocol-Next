@@ -444,6 +444,16 @@ void admit_record() {
            frame->screen.category == ScreenCategory::OrdinaryInGame && !frame->screen.special_view &&
            frame->round == 3 && !frame->funds && frame->stage == Stage::Combat && frame->remaining_seconds == 0,
            "Package admission must use its ID and frame time and expose only recognized values.");
+    for (const auto& [text, left] : {std::pair<const char*, std::optional<int>>{"12/16", 4}, {"0/30", 30}, {"16/16", 0},
+             {"", {}}, {"12", {}}, {"12/", {}}, {"/16", {}}, {"17/16", {}}, {"-1/16", {}}, {"12/16x", {}},
+             {"12/99999999999", {}}}) {
+        record.stage.raw_text = text;
+        expect(admit(record).value().enemies_left == left, "Enemies left must come from a complete progress reading.");
+    }
+    record.stage.raw_text = "12/16";
+    record.stage.value = "rest";
+    expect(!admit(record).value().enemies_left, "Only combat has enemies left.");
+    record.stage.value = "combat";
 
     record.covenant_bar.alignment = Alignment::LeftAligned;
     expect(!admit(record).value().covenant_bar, "An alignment without a lattice position must not be admitted.");

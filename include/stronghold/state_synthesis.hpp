@@ -36,6 +36,8 @@ struct FrameObservation {
     Screen screen;
     std::optional<int> round, funds, remaining_seconds;
     std::optional<Stage> stage;
+    // The total minus the counted enemies. Enemies that leaked are still included.
+    std::optional<int> enemies_left;
     std::optional<CovenantBarView> covenant_bar;
     // Set only on the settlement page that ends a match.
     std::optional<MatchResult> settlement;

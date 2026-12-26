@@ -286,6 +286,8 @@ Frame capture_wgc(const Window& expected, std::chrono::milliseconds timeout) {
                 saw_stale_frame = true;
                 continue;
             }
+            wait_until_presented(source_time, monotonic_100ns,
+                                 [](std::chrono::microseconds duration) { std::this_thread::sleep_for(duration); });
             Frame timing;
             timing.source_time_100ns = source_time;
             if (frame_age_ms(timing, monotonic_100ns()) > 1000.0) {

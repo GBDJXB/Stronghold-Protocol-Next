@@ -3,6 +3,7 @@
 
 namespace stronghold {
 // Private executable/worker entry points; never part of the strategy-facing interface.
+fs::path executable_path();
 Frame acquire_isolated(const Window& window, const std::string& method,
                        const fs::path& executable,
                        std::chrono::milliseconds timeout = std::chrono::seconds(10));

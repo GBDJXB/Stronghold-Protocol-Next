@@ -21,6 +21,9 @@ namespace stronghold {
 void run_state_synthesis_tests();
 void run_live_observation_tests();
 void run_hud_swipes_tests();
+void run_confirmed_state_tests();
+void run_press_recheck_tests();
+void run_swipe_probe_tests();
 
 namespace {
 using test_support::checks;
@@ -146,6 +149,18 @@ int run_tests(const fs::path& executable) {
     expect(frame_age_ms(timestamped, now) == -1.0, "Missing source timestamp was not unknown.");
     timestamped.source_time_100ns = now + 1;
     expect_error("capture_invalid_timestamp", [&] { (void)frame_age_ms(timestamped, now); });
+    for (const auto [ahead, slept] : {std::pair{50'000, true}, {1, true}, {1'000'000, true}, {1'000'001, false}, {0, false}, {-50'000, false}}) {
+        std::int64_t clock = 10'000'000;
+        const auto source = clock + ahead;
+        int sleeps = 0;
+        // Each sleep wakes halfway, so one sleep must not be taken as enough.
+        wait_until_presented(source, [&] { return clock; }, [&](std::chrono::microseconds duration) {
+            ++sleeps;
+            clock += std::max<std::int64_t>(1, duration.count() * 5);
+        });
+        expect((sleeps > 0) == slept, "Only a frame slightly ahead of the clock must be waited for.");
+        expect(!slept || clock >= source, "The wait ended before the frame was presented.");
+    }
     auto same_pixels = frame;
     same_pixels.source_time_100ns = now;
     expect(frame_age_ms(same_pixels, now + 100000) == 10.0,
@@ -278,6 +293,9 @@ int run_tests(const fs::path& executable) {
     test_click_workflow();
     test_swipe_workflow();
     run_hud_swipes_tests();
+    run_confirmed_state_tests();
+    run_press_recheck_tests();
+    run_swipe_probe_tests();
     test_native_input();
     for (const auto dimensions : {std::pair{160, 90}, std::pair{120, 90}, std::pair{113, 71}}) {
         const auto source = fixture_window(dimensions.first, dimensions.second);

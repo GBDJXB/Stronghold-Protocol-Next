@@ -16,13 +16,6 @@ namespace stronghold { int run_recognition_tests(); }
 
 namespace {
 using namespace stronghold;
-fs::path executable_path() {
-    std::wstring buffer(32768, L'\0');
-    const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    if (length == 0 || length >= buffer.size()) throw Error("executable_path", "Cannot locate executable.");
-    buffer.resize(length);
-    return fs::path(buffer);
-}
 std::string error_json(const Error& error, const std::vector<Attempt>& attempts = {}) {
     std::string result = "{\"ok\":false,\"error\":{\"code\":" + quote_json(error.code) +
         ",\"message\":" + quote_json(error.what()) + "},\"attempts\":[";

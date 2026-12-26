@@ -21,6 +21,16 @@ double frame_age_ms(const Frame& frame, std::int64_t now_100ns) {
     return static_cast<double>(now_100ns - frame.source_time_100ns) / 10000.0;
 }
 
+void wait_until_presented(std::int64_t source_time_100ns, const std::function<std::int64_t()>& now_100ns,
+                          const std::function<void(std::chrono::microseconds)>& sleep) {
+    constexpr std::int64_t max_ahead = 1'000'000; // 100 ms, more than two refreshes at 24 Hz.
+    for (;;) {
+        const auto ahead = source_time_100ns - now_100ns();
+        if (ahead <= 0 || ahead > max_ahead) return;
+        sleep(std::chrono::microseconds((ahead + 9) / 10));
+    }
+}
+
 void CaptureGate::begin(std::chrono::steady_clock::time_point now) {
     std::lock_guard lock(mutex_);
     if (busy_) throw AdmissionError("capture_busy", "A capture is already in progress; no request was queued.", std::chrono::milliseconds(1000));

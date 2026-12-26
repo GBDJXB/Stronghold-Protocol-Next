@@ -1,6 +1,7 @@
 #include "stronghold/state_synthesis.hpp"
 #include "stronghold/state.hpp"
 
+#include <charconv>
 #include <cmath>
 #include <initializer_list>
 #include <limits>
@@ -88,6 +89,17 @@ bool read_countdown(SynthesisState& state, Countdown& candidate, const FrameObse
     return confirmed;
 }
 
+// The text is the enemy progress that identified combat, such as 12/16.
+std::optional<int> enemies_left(const std::string& progress) {
+    int counted = 0, total = 0;
+    const auto* const end = progress.data() + progress.size();
+    const auto slash = std::from_chars(progress.data(), end, counted);
+    if (slash.ec != std::errc{} || slash.ptr == end || *slash.ptr != '/') return std::nullopt;
+    const auto last = std::from_chars(slash.ptr + 1, end, total);
+    if (last.ec != std::errc{} || last.ptr != end || counted < 0 || total < counted) return std::nullopt;
+    return total - counted;
+}
+
 auto published_values(const SynthesisState& state) {
     return std::tuple{state.match, state.result.value, state.round.value, state.funds.value, state.stage.value, state.combat_end.ends_at,
                       state.view_position.value};
@@ -130,6 +142,7 @@ std::optional<FrameObservation> admit(const StateRecord& record) {
         if (record.remaining_time.status == "recognized") frame.remaining_seconds = record.remaining_time.value;
         if (record.stage.status == "recognized" && record.stage.value) {
             frame.stage = parse_enum(*record.stage.value, {Stage::Rest, Stage::Combat, Stage::Waiting});
+            if (frame.stage == Stage::Combat) frame.enemies_left = enemies_left(record.stage.raw_text);
         }
         if (record.covenant_bar.alignment && record.covenant_bar.lattice_x) {
             frame.covenant_bar = CovenantBarView{*record.covenant_bar.alignment, *record.covenant_bar.lattice_x};

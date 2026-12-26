@@ -401,6 +401,7 @@ void test_arkocr(const fs::path& root,const fs::path& png) {
 }
 void run_screen_rules_tests();
 void run_covenant_bar_tests();
+void run_press_recheck_package_tests();
 void run_damage_share_tests();
 int run_recognition_tests() {
     try {
@@ -408,6 +409,7 @@ int run_recognition_tests() {
         test_development_fields();
         run_screen_rules_tests();
         run_covenant_bar_tests();
+        run_press_recheck_package_tests();
         run_damage_share_tests();
         {
             Frame source; source.width=1920; source.height=1200;
