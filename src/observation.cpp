@@ -443,6 +443,14 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
 
     auto& characters=models.characters();
     result.character_model={characters.model_sha256,characters.dictionary_sha256};
+    // The general model can be uncertain about a clear enemy count, such as 0/10 at .945.
+    const auto read_uncertain_count=[&](TextAnchor anchor) -> TextObservation {
+        const auto& reading=result.text_at(anchor);
+        if(reading.confidence>=.95 || reading.text.find('/')==std::string::npos) return {};
+        return read_crop(characters,view,text_regions[static_cast<std::size_t>(anchor)].region);
+    };
+    result.rest_phase_characters=read_uncertain_count(TextAnchor::RestPhase);
+    result.boss_progress_characters=read_uncertain_count(TextAnchor::BossProgress);
     const auto amount=funds_glyphs(view,result.funds_layout);
     if(result.funds_layout.glyph_runs>0) result.funds_digits=characters.read(amount,0,0,amount.width,amount.height);
     const auto face=timer_face(view);

@@ -713,6 +713,37 @@ void run_screen_rules_tests() {
         check(active_stage==Stage::Combat,"Unfinished enemy progress stage changed");
         check_text(name(active_stage),"combat","Combat stage output name changed");
 
+        // The general model reads this clear count at .945.
+        auto uncertain=base;
+        uncertain.character_model={"character-model","character-dictionary"};
+        set(uncertain,TextAnchor::RestPhase,"0/10",.944984);
+        uncertain.rest_phase_characters={"0/10",.95};
+        const auto confirmed=parse_fields(OrdinaryCombat{},uncertain).stage;
+        check(expect_recognized(confirmed,FieldReason::UnfinishedEnemyProgressAnchors,
+            "unfinished_enemy_progress_anchors","Confirmed enemy progress was not combat")==Stage::Combat,
+            "Confirmed enemy progress stage changed");
+        check_text(confirmed.reading.text.c_str(),"0/10","Confirmed enemy progress text changed");
+        check_equal(confirmed.reading.confidence,.95,"Confirmed enemy progress confidence changed");
+        check_text(confirmed.model.model_sha256.c_str(),"character-model","Confirmed enemy progress names the wrong model");
+        for(const auto& second : {TextObservation{"0/10",.94},TextObservation{"0/16",.99},TextObservation{}}) {
+            uncertain.rest_phase_characters=second;
+            expect_unknown(parse_fields(OrdinaryCombat{},uncertain).stage,FieldReason::UnreadableEnemyProgress,
+                "unreadable_enemy_progress","Unconfirmed enemy progress was recognized");
+        }
+        set(uncertain,TextAnchor::RestPhase,"6/6",.9);
+        uncertain.rest_phase_characters={"6/6",.99};
+        expect_unknown(parse_fields(OrdinaryCombat{},uncertain).stage,FieldReason::CompletedEnemyProgressWithoutPhaseAnchor,
+            "completed_enemy_progress_without_phase_anchor","Confirmed completed progress implied combat");
+        auto boss=base;
+        set(boss,TextAnchor::BossProgress,"23/24",.9074);
+        boss.rest_phase_characters={"23/24",.99};
+        expect_unknown(parse_fields(BossCombat{},boss).stage,FieldReason::UnreadableEnemyProgress,
+            "unreadable_enemy_progress","Boss progress was confirmed by another region");
+        boss.boss_progress_characters={"23/24",.99};
+        check(expect_recognized(parse_fields(BossCombat{},boss).stage,FieldReason::UnfinishedEnemyProgressAnchors,
+            "unfinished_enemy_progress_anchors","Confirmed boss progress was not combat")==Stage::Combat,
+            "Confirmed boss progress stage changed");
+
         auto complete=base;
         set(complete,TextAnchor::RestPhase,"6/6",.99);
         const auto complete_fields=parse_fields(OrdinaryCombat{},complete);

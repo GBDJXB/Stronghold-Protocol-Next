@@ -298,14 +298,26 @@ ParsedFields parse_fields(OrdinaryRest,const ScreenObservations& observations) {
 namespace {
 // Everything below the round box is the same in ordinary and boss combat.
 ParsedFields parse_combat(const ScreenObservations& observations,Field<int> round,
-                          const TextObservation& progress,std::vector<std::string> evidence) {
+                          const TextObservation& progress,const TextObservation& progress_characters,
+                          std::vector<std::string> evidence) {
     ParsedFields fields;
     fields.evidence=std::move(evidence);
     fields.round=std::move(round);
     const auto& waiting=append_text_evidence(fields.evidence,text_anchor_name(TextAnchor::WaitingPhase),
         observations.text_at(TextAnchor::WaitingPhase));
     fields.stage={Unknown{},FieldReason::UnreadableEnemyProgress,progress,observations.general_model};
-    if(std::regex_match(progress.text,std::regex("[0-9]{1,3}/[0-9]{1,3}")) && progress.confidence>=.95) {
+    const bool is_count=std::regex_match(progress.text,std::regex("[0-9]{1,3}/[0-9]{1,3}"));
+    bool certain=progress.confidence>=.95;
+    if(is_count && !certain) {
+        // An uncertain count needs a certain reading of the same count from the character model.
+        append_text_evidence(fields.evidence,"enemy_progress_characters",progress_characters);
+        certain=progress_characters.text==progress.text && progress_characters.confidence>=.95;
+        if(certain) {
+            fields.stage.reading=progress_characters;
+            fields.stage.model=observations.character_model;
+        }
+    }
+    if(is_count && certain) {
         const auto slash=progress.text.find('/');
         if(std::stoi(progress.text.substr(0,slash))<std::stoi(progress.text.substr(slash+1))) {
             fields.stage.result=Recognized<Stage>{Stage::Combat};
@@ -343,13 +355,15 @@ ParsedFields parse_fields(OrdinaryCombat,const ScreenObservations& observations)
     std::vector<std::string> evidence;
     auto round=parse_round(observations,evidence);
     // The same pill shows the phase text in rest and enemy progress in combat.
-    return parse_combat(observations,std::move(round),observations.text_at(TextAnchor::RestPhase),std::move(evidence));
+    return parse_combat(observations,std::move(round),observations.text_at(TextAnchor::RestPhase),
+        observations.rest_phase_characters,std::move(evidence));
 }
 
 ParsedFields parse_fields(BossCombat,const ScreenObservations& observations) {
     std::vector<std::string> evidence;
     const auto& progress=append_text_evidence(evidence,text_anchor_name(TextAnchor::BossProgress),
         observations.text_at(TextAnchor::BossProgress));
-    return parse_combat(observations,{Unknown{},FieldReason::RoundCoveredByBossBar,{},{}},progress,std::move(evidence));
+    return parse_combat(observations,{Unknown{},FieldReason::RoundCoveredByBossBar,{},{}},progress,
+        observations.boss_progress_characters,std::move(evidence));
 }
 }

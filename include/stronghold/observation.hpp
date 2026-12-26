@@ -66,6 +66,8 @@ struct ScreenObservations {
     std::array<TextObservation,2> role_skill_headings;
     TextObservation round_digits;
     TextObservation round_digits_inner;  // read only when round_digits is uncertain
+    // The same crops read by the character model, only when the general model is uncertain about an enemy count.
+    TextObservation rest_phase_characters, boss_progress_characters;
     TextObservation funds_digits, tv_timer, countdown_digits;
     std::string runtime_version;
     ModelIdentity general_model, character_model;

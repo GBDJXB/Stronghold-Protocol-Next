@@ -29,7 +29,7 @@ struct Analysis {
     CovenantBarObservation covenant_bar;
     std::vector<CovenantLayers> covenant_layers;
     std::vector<DamageShare> damage_share;
-    std::string recognizer_version = "maa-structure-core-special-v24", runtime_version, model_sha256, dictionary_sha256;
+    std::string recognizer_version = "maa-structure-core-special-v25", runtime_version, model_sha256, dictionary_sha256;
 };
 Analysis analyze_capture(LoadedCapture source, OcrModels& models);
 Analysis analyze_capture_archive(const fs::path& directory, OcrModels& models);
