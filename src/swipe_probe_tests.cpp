@@ -83,7 +83,7 @@ private:
     const std::atomic_bool& stop_;
 };
 
-enum class Fault { None, Unknown, Overlay, MissingTime, Analyze, Load, Size, Capture, Throttled, Changed, Closed, Storage };
+enum class Fault { None, Unknown, Overlay, MissingTime, Analyze, Load, Size, Pid, Capture, Throttled, Changed, Closed, Storage };
 
 struct Shot {
     int center = 570;
@@ -192,6 +192,8 @@ private:
         capture.frame.source_time_100ns = shot.fault == Fault::MissingTime ? 0 : times_.at(index);
         if (shot.fault == Fault::Size)
             --capture.frame.width;
+        if (shot.fault == Fault::Pid)
+            ++capture.window.pid;
         return {std::to_string(index), path, std::move(capture), {}, {}};
     }
 
@@ -313,6 +315,7 @@ void rejected_rechecks() {
         {{.strip_change = 11}, "recheck_strip_changed"},
         {{.age = 801 * k100nsPerMs}, "recheck_stale"},
         {{.fault = Fault::Size}, "recheck_source_changed"},
+        {{.fault = Fault::Pid}, "recheck_source_changed"},
         {{.fault = Fault::Capture}, "recheck_unavailable"},
         {{.fault = Fault::Load}, "recheck_unavailable"},
     };
@@ -323,6 +326,14 @@ void rejected_rechecks() {
         expect(session.input.presses == 0 && drops.size() == 1 && has(drops[0], quote_json(item.reason)),
                "A failed recheck must consume the request without input.");
     }
+
+    Session wrong_target({{}, {.press = true, .fault = Fault::Pid}, {.fault = Fault::Pid},
+                          {.stop_during_analysis = true}, {}, {}});
+    stopped(wrong_target);
+    const auto source_drops = wrong_target.lines("request_dropped");
+    expect(wrong_target.input.presses == 0 && source_drops.size() == 1 &&
+           has(source_drops[0], "\"reason\":\"recheck_source_changed\""),
+           "Matching capture identities must still match the probe target.");
 
     Session slow_log({{}, {.press = true}, {}, {.stop_during_analysis = true}, {}, {}});
     slow_log.on_event = [&](const ProbeEvent& event) {

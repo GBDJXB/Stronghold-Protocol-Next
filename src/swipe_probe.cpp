@@ -351,7 +351,7 @@ private:
              ",\"source_time_100ns\":" + (source > 0 ? time_json(static_cast<ClickMonotonicTime>(source)) : "null"));
     }
 
-    Rechecked recheck(Capture& confirmed, ClickMonotonicTime pressed) const {
+    Rechecked recheck(const Capture& confirmed, ClickMonotonicTime pressed) const {
         fs::path path;
         while (!stop_.load()) {
             try {
@@ -379,10 +379,12 @@ private:
         std::int64_t source = 0;
         std::optional<PressRecheck> result;
         try {
-            auto latest = ports_.load(path);
-            confirmed.window = latest.capture.window = window_;
+            const auto latest = ports_.load(path);
             source = latest.capture.frame.source_time_100ns;
-            result = recheck_before_press(confirmed, latest.capture, static_cast<std::int64_t>(clock_.now_100ns()));
+            if (!same_source(window_, confirmed.window))
+                result = PressRecheck{RecheckOutcome::SourceChanged, {}, {}};
+            else
+                result = recheck_before_press(confirmed, latest.capture, static_cast<std::int64_t>(clock_.now_100ns()));
         } catch (const Error& error) {
             emit("frame_failed", ",\"capture\":" + path_json(path) + error_fields(error));
         } catch (const std::exception&) {
