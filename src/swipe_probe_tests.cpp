@@ -336,6 +336,16 @@ void rejected_rechecks() {
 }
 
 void press_deadlines() {
+    for (const auto mode : {ProbeMode::Swipe, ProbeMode::Hover}) {
+        Session expired({{}, {.press = true, .press_age = 2900 * k100nsPerMs}, {},
+                         {.stop_during_analysis = true}, {}, {}});
+        stopped(expired, ProbeEnd::EmergencyStop, mode);
+        const auto drops = expired.lines("request_dropped");
+        expect(expired.input.presses == 0 && expired.hovers.empty() && drops.size() == 1 &&
+               has(drops[0], "\"reason\":\"request_expired\""),
+               "An F8 request that expired during a successful recheck must be dropped once.");
+    }
+
     for (const auto press_age : {0 * k100nsPerMs, 2500 * k100nsPerMs}) {
         Session session({{}, {.press = true, .press_age = press_age}, {},
                          {.stop_during_analysis = true}, {}, {}});

@@ -223,6 +223,10 @@ public:
             if (const auto end = finish_if_stopped(rechecked.changed))
                 return *end;
             if (rechecked.source_time) {
+                if (request_expired(*pressed)) {
+                    drop(*pressed, "request_expired");
+                    continue;
+                }
                 // Emitting the recheck can block on the log file.
                 const auto age = age_ms(clock_.now_100ns(), *rechecked.source_time);
                 if (!age || *age > kMaxPressFrameAgeMs) {
@@ -317,10 +321,14 @@ private:
              ",\"cursor_before\":" + cursor_json(capture->before) + ",\"cursor_after\":" + cursor_json(capture->after));
     }
 
+    bool request_expired(ClickMonotonicTime pressed) const {
+        const auto now = clock_.now_100ns();
+        return pressed <= now && now - pressed > kRequestLifetime;
+    }
+
     const char* drop_reason(ClickMonotonicTime pressed, const std::optional<ConfirmedClickState>& state,
                             const std::optional<std::string>& observe_code) const {
-        const auto now = clock_.now_100ns();
-        if (pressed <= now && now - pressed > kRequestLifetime)
+        if (request_expired(pressed))
             return "request_expired";
         if (workflow_.phase() != ClickPhase::idle)
             return "workflow_busy";
@@ -351,8 +359,7 @@ private:
                 break;
             } catch (const AdmissionError& error) {
                 ports_.wait(error.retry_after);
-                const auto now = clock_.now_100ns();
-                if (pressed <= now && now - pressed > kRequestLifetime) {
+                if (request_expired(pressed)) {
                     drop(pressed, "request_expired");
                     return {};
                 }

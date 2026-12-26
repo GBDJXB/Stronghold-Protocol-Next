@@ -79,7 +79,7 @@ stronghold-probe.exe --mode hover|swipe --output <新目录> --maa-root <MAA 目
 
 F8 请求的准入条件：
 
-1. 按下时游戏在前台，且距现在不超过 3 秒。热键线程只在游戏处于前台时才记录请求，并用 `MOD_NOREPEAT` 忽略长按重复。不在前台时的按键次数由主循环记为 `request_ignored`。
+1. 按下 F8 时游戏在前台。取出请求和补采后都检查 F8 是否已超过 3 秒，超时记为 `request_expired`。热键线程只在游戏处于前台时才记录请求，并用 `MOD_NOREPEAT` 忽略长按重复。不在前台时的按键次数由主循环记为 `request_ignored`。
 2. 本轮的帧刚更新了 workflow 的状态，即 `observe()` 返回 `state_updated`。返回 `confirmed` 的那一轮也不执行，因为这时取到的 F8 是在等待确认期间按下的。采集失败、识别失败、`confirmed_state()` 返回空或观测被拒绝的轮次都不能执行动作，因为 workflow 仍持有更早的状态。
 3. workflow 空闲，且这一帧组装出的状态提供划动转移。
 
