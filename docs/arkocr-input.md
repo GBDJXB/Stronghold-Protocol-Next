@@ -34,7 +34,7 @@ stronghold-capture.exe inspect-archive --archive <数据包目录> --frame <n>
 
 `ReferenceView` 实现这一映射。缩放写成整数比 `numerator / denominator`（宽度适配时为 `W / 1920`，否则为 `H / 1080`），裁剪在 1/(2·denominator) 源像素的整数网格上计算，`crop(region)` 输出参考尺寸的 RGB 帧，每个像素取其在源图中覆盖区域的面积加权平均值。1920×1200 时缩放为 1、剩余空间为 0，逐行复制原像素，结果与改动前逐字节一致。
 
-`observation.cpp` 的每处 OCR 搜索区和像素检查都声明横向停靠（`Anchor`）和纵向停靠（`Dock`），阈值按参考像素计。识别器版本为 `maa-structure-core-special-v25`。v12 在普通局内画面上增加 HUD 盟约栏的单帧视图位置（`covenant_bar`，见[划动工具](swipe-tool.md#hud-盟约栏的视图位置与划动转移)），只用圆环像素几何，不调用 OCR。
+`observation.cpp` 的每处 OCR 搜索区和像素检查都声明横向停靠（`Anchor`）和纵向停靠（`Dock`），阈值按参考像素计。识别器版本为 `maa-structure-core-special-v26`。v12 在普通局内画面上增加 HUD 盟约栏的单帧视图位置（`covenant_bar`，见[划动工具](swipe-tool.md#hud-盟约栏的视图位置与划动转移)），只用圆环像素几何，不调用 OCR。
 
 ### 实测依据
 
@@ -85,7 +85,7 @@ stronghold-capture.exe inspect-archive --archive <数据包目录> --frame <n>
 
 - 盟约详情浮层通过动态定位标题栏、圆形图标和激活条识别。角色技能浮层通过右侧面板和括号技能行识别。两个浮层本阶段只输出画面类别，专用字段待实现。
 - 默认皮肤的两位数资金只有开发样本：一局中的 10–13。没有 20 以上的值，也没有独立验收样本。
-- 地形说明浮层（如「活性源石」）叠在战斗画面上时，画面仍被接受为普通战斗（a36df0dcdd64 第 50、51 帧）。
+- 盟约详情浮层淡出到接近透明时，画面仍被接受为普通战斗（36fc4a16c477 第 157 帧，回合和倒计时读数正确）。单纯放宽浮层的边框和图标阈值无法区分：抽查的 1517 帧普通画面中，有 787 帧的得分高于这一帧。
 - 默认皮肤的「作战结束」结果层现返回 `unknown/unsupported_result_overlay`；标题或副标题任一达到阈值即拒识，不再作为特殊视角。
 
 ## 验证记录（2026-12-06）

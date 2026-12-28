@@ -24,7 +24,7 @@ enum class TextAnchor {
     LoadingFeedback, LoadingReconnect, DifficultyTitle, DifficultyStart,
     EntryDatabase, EntryObjectives, MainTerminal, MainTeam,
     InformationLeader, InformationTrainingFirst, InformationTrainingSecond,
-    ResultOverlay, ResultSubtitle, SelectedAttackRange, TooltipProtection,
+    ResultOverlay, ResultSubtitle, SelectedAttackRange,
     RoundLabel, RestPhase, Ready, Refresh,
     ShopClose, CombatEscapeControl, CombatViewControl, CombatPhaseAnimation,
     WaitingPhase, BossProgress, SettlementTitle, SettlementLevel, SkillTargetPrompt, BossViewLabel,

@@ -11,7 +11,7 @@ enum class SpecialView { CovenantOverlay, RoleSkillOverlay };
 enum class OrdinaryReason { RestAnchors, CombatStructure, BossCombatStructure, BossPanorama };
 enum class RejectReason {
     UnsupportedDimensions, LoadingFeedback, ReconnectOverlay, ResultOverlay,
-    SelectedOperator, GoalTooltip, InformationPage,
+    SelectedOperator, InformationPage,
     CombatTransitionAnimation, InsufficientSupportedText, SkillTargeting
 };
 

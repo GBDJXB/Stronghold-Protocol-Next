@@ -99,7 +99,7 @@ const char* reason_name(RejectReason reason) {
     static constexpr const char* names[]{
         "unsupported_dimensions","unsupported_loading_feedback","unsupported_reconnect_overlay",
         "unsupported_result_overlay","unsupported_selected_operator",
-        "unsupported_goal_tooltip","unsupported_information_page",
+        "unsupported_information_page",
         "unsupported_combat_transition_animation","insufficient_supported_text","unsupported_skill_targeting"
     };
     return enum_name(reason,names);
@@ -178,9 +178,6 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& target_prompt=read(TextAnchor::SkillTargetPrompt);
     if(target_prompt.confidence>=.9 && target_prompt.text.starts_with("请指向"))
         return finish(Rejected{RejectReason::SkillTargeting});
-    const auto& protection=read(TextAnchor::TooltipProtection);
-    if(protection.text=="保护目标" && protection.confidence>=.95)
-        return finish(Rejected{RejectReason::GoalTooltip});
 
     const auto& activation=observations.covenant_activation;
     if(!activation.text.empty()) {

@@ -398,7 +398,6 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"result_overlay",{Anchor::Center,Dock::Middle,905,545,364,68}},
     {"result_subtitle",{Anchor::Center,Dock::Middle,1034,616,164,43}},
     {"selected_attack_range",{Anchor::Left,Dock::Middle,190,503,96,31}},
-    {"tooltip_protection",{Anchor::Center,Dock::Top,1478,200,119,36}},
     {"round_label",{Anchor::Center,Dock::Top,666,34,57,33}},
     {"rest_phase",{Anchor::Center,Dock::Top,940,30,112,36}},
     {"ready",{Anchor::Right,Dock::Top,1750,153,120,42}},

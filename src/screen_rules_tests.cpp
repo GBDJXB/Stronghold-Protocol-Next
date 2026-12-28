@@ -90,7 +90,6 @@ void run_screen_rules_tests() {
             {TextAnchor::LoadingReconnect,"等待重新连接中",.99,RejectReason::ReconnectOverlay,"unsupported_reconnect_overlay"},
             {TextAnchor::ResultOverlay,"作战结束，返回大厅",.9,RejectReason::ResultOverlay,"unsupported_result_overlay"},
             {TextAnchor::SelectedAttackRange,"攻击范围",.95,RejectReason::SelectedOperator,"unsupported_selected_operator"},
-            {TextAnchor::TooltipProtection,"保护目标",.95,RejectReason::GoalTooltip,"unsupported_goal_tooltip"},
         };
         for(const auto& expected : cases) {
             auto observations=blank_observations();
@@ -521,7 +520,6 @@ void run_screen_rules_tests() {
             text_evidence("settlement_level",combat.text_at(TextAnchor::SettlementLevel)),
             text_evidence("selected_attack_range",combat.text_at(TextAnchor::SelectedAttackRange)),
             text_evidence("skill_target_prompt",combat.text_at(TextAnchor::SkillTargetPrompt)),
-            text_evidence("tooltip_protection",combat.text_at(TextAnchor::TooltipProtection)),
             text_evidence("round_label",combat.text_at(TextAnchor::RoundLabel)),
             text_evidence("rest_phase",combat.text_at(TextAnchor::RestPhase)),
             text_evidence("ready",combat.text_at(TextAnchor::Ready)),
@@ -575,7 +573,6 @@ void run_screen_rules_tests() {
             text_evidence("settlement_level",rest.text_at(TextAnchor::SettlementLevel)),
             text_evidence("selected_attack_range",rest.text_at(TextAnchor::SelectedAttackRange)),
             text_evidence("skill_target_prompt",rest.text_at(TextAnchor::SkillTargetPrompt)),
-            text_evidence("tooltip_protection",rest.text_at(TextAnchor::TooltipProtection)),
             text_evidence("round_label",rest.text_at(TextAnchor::RoundLabel)),
             text_evidence("rest_phase",rest.text_at(TextAnchor::RestPhase)),
             text_evidence("ready",rest.text_at(TextAnchor::Ready)),
