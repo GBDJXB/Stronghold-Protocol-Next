@@ -141,8 +141,10 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& database=read(TextAnchor::EntryDatabase);
     const auto& objectives=read(TextAnchor::EntryObjectives);
     if(database.text=="协议数据库" && database.confidence>=.95 &&
-       objectives.text=="关键目标" && objectives.confidence>=.95)
-        return finish(OutOfGame{OutOfGameScreen::ProtocolEntry});
+       objectives.text=="关键目标" && objectives.confidence>=.95) {
+        evidence.push_back("entry_bright_pixels="+std::to_string(observations.entry_bright_pixels));
+        if(observations.entry_bright_pixels>=300) return finish(OutOfGame{OutOfGameScreen::ProtocolEntry});
+    }
     const auto& terminal=read(TextAnchor::MainTerminal);
     const auto& team=read(TextAnchor::MainTeam);
     if(terminal.text=="终端" && terminal.confidence>=.8 && team.text=="编队" && team.confidence>=.9)

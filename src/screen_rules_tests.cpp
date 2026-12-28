@@ -133,6 +133,10 @@ void run_screen_rules_tests() {
         auto protocol=blank_observations();
         set(protocol,TextAnchor::EntryDatabase,"协议数据库",.95);
         set(protocol,TextAnchor::EntryObjectives,"关键目标",.95);
+        protocol.entry_bright_pixels=299;
+        expect_rejected(protocol,RejectReason::InsufficientSupportedText,
+            "insufficient_supported_text","A protocol entry page fading to black was accepted");
+        protocol.entry_bright_pixels=300;
         const auto protocol_screen=classify(protocol);
         const auto& protocol_out=classification<OutOfGame>(protocol_screen,"Protocol entry was not classified");
         check(protocol_out.screen==OutOfGameScreen::ProtocolEntry,"Protocol entry subtype changed");

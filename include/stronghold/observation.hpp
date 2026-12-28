@@ -56,6 +56,7 @@ struct ScreenObservations {
     CombatStructureCounts combat_structure;
     TransitionFlareCounts transition_flare;
     PhasePillCounts phase_pill;
+    int entry_bright_pixels = 0;  // bright label pixels on the protocol entry page; none while it fades to black
     int boss_bar_red_pixels = 0;
     int transition_chevron_pixels = 0;
     FundsLayoutCounts funds_layout;

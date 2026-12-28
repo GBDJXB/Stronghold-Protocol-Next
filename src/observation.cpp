@@ -418,6 +418,14 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"custom_squad_operators_hint",{Anchor::Right,Dock::Top,1235,62,360,42}},
 });
 static_assert(text_regions.size()==static_cast<std::size_t>(TextAnchor::Count));
+int count_entry_bright(const ReferenceView& view) {
+    // The white 关键目标 label. The text stays readable long after the page starts fading to black.
+    const auto crop=view.crop(text_regions[static_cast<std::size_t>(TextAnchor::EntryObjectives)].region);
+    int bright=0;
+    for(std::size_t at=0;at<crop.rgb.size();at+=3)
+        if(std::min({crop.rgb[at],crop.rgb[at+1],crop.rgb[at+2]})>=150) ++bright;
+    return bright;
+}
 }
 
 const char* text_anchor_name(TextAnchor anchor) {
@@ -437,6 +445,7 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
     result.combat_structure=count_combat_structure(view);
     result.transition_flare=count_transition_flare(view);
     result.phase_pill=count_phase_pill(view);
+    result.entry_bright_pixels=count_entry_bright(view);
     result.boss_bar_red_pixels=count_boss_bar_red(view);
     result.transition_chevron_pixels=count_transition_chevron_pixels(view);
 
