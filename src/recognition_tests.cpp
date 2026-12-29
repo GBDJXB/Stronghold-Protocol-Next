@@ -49,7 +49,8 @@ void test_parallel_reads() {
 }
 
 void test_development_fields() {
-    wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, dark_package[32768]{}, squad_package[32768]{}, maa[32768]{};
+    // Static because 64 KB per path overflows the 1 MB stack.
+    static wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, dark_package[32768]{}, tall_package[32768]{}, squad_package[32768]{}, maa[32768]{};
     const bool has_win=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_WIN_PACKAGE",win_package,32768)!=0;
     const bool has_loss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_LOSS_PACKAGE",loss_package,32768)!=0;
     const bool has_resumed=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_RESUMED_PACKAGE",resumed_package,32768)!=0;
@@ -57,9 +58,11 @@ void test_development_fields() {
     const bool has_two_boss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_TWO_BOSS_PACKAGE",two_boss_package,32768)!=0;
     // A loss on a dark map, with covenant panels open in rest and closing in combat.
     const bool has_dark=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_DARK_PACKAGE",dark_package,32768)!=0;
+    // A 1920x1200 win. Its settlement page is 60 pixels lower than at 16:9.
+    const bool has_tall=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_TALL_PACKAGE",tall_package,32768)!=0;
     // The custom squad pages outside a match.
     const bool has_squad=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_SQUAD_PACKAGE",squad_package,32768)!=0;
-    if(!has_win && !has_loss && !has_resumed && !has_two_boss && !has_dark && !has_squad) return;
+    if(!has_win && !has_loss && !has_resumed && !has_two_boss && !has_dark && !has_tall && !has_squad) return;
     if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
     OcrModels models(maa);
     struct CountdownSample { int frame_index, seconds; };
@@ -162,6 +165,12 @@ void test_development_fields() {
     // Clear digits that the first round crop reads below .95.
     if(has_dark) for(const int frame_index : {158,187}) check_round(dark_package,frame_index,4);
     if(has_loss) for(const int frame_index : {24,30}) check_round(loss_package,frame_index,1);
+    if(has_tall) {
+        const std::vector<ScreenSample> tall_screens{
+            {886,"unknown","insufficient_supported_text",{}},{887,"out_of_game","match_settlement_completed",{}},
+            {890,"out_of_game","match_settlement_completed",{}},{891,"out_of_game","protocol_entry_text_anchors",{}}};
+        check_package(tall_package,"tall package",std::array<CountdownSample,0>{},std::array<StageSample,0>{},tall_screens);
+    }
     if(has_squad) {
         const std::vector<ScreenSample> squad_screens{
             {43,"out_of_game","custom_squad_overview",{}},{50,"out_of_game","custom_squad_overview",{}},

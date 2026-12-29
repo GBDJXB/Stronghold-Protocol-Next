@@ -408,8 +408,8 @@ constexpr auto text_regions=std::to_array<TextRegion>({
     {"combat_phase_animation",{Anchor::Center,Dock::Top,936,27,112,40}},
     {"waiting_phase",{Anchor::Center,Dock::Bottom,817,1109,378,42}},
     {"boss_progress",{Anchor::Center,Dock::Top,690,28,94,44}},
-    {"settlement_title",{Anchor::Left,Dock::Top,238,288,364,102}},
-    {"settlement_level",{Anchor::Left,Dock::Top,310,226,170,50}},
+    {"settlement_title",{Anchor::Left,Dock::Middle,238,348,364,102}},
+    {"settlement_level",{Anchor::Left,Dock::Middle,310,286,170,50}},
     {"skill_target_prompt",{Anchor::Center,Dock::Top,780,210,410,38}},
     {"boss_view_label",{Anchor::Center,Dock::Bottom,920,1022,80,34}},
     // Measured at 16:9 only, where the vertical dock makes no difference.
