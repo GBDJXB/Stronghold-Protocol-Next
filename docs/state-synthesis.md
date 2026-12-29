@@ -52,6 +52,7 @@ struct FrameObservation {
     std::optional<Stage> stage;
     std::optional<CovenantBarView> covenant_bar;         // 单帧判定出对齐方式时才有值
     std::optional<MatchResult> settlement;               // 只有结算页才有值
+    bool round_hidden = false;                           // 回合框显示隐藏标记时为 true
 };
 std::optional<FrameObservation> admit(const StateRecord&);  // 来源时间为 null 时返回空（无法排序）
 
@@ -59,7 +60,6 @@ template <class T> struct TrackedField {
     std::optional<T> value;            // 已确认值
     SourceTime observed_at{};          // 最近一次支持该值的帧
     std::string supported_by;          // 该帧的 record_id
-    int read_in_round = 0;             // 读出时的已确认回合，用于回合一致性
     std::optional<T> candidate;        // 尚未确认的新值（对应「待核验」）
     int candidate_reads = 0;
 };
@@ -68,6 +68,10 @@ struct Countdown {                     // 剩余时间按结束时刻保存
     SourceTime observed_at{};
     std::string supported_by;
 };
+struct TrackedRound : TrackedField<int> {
+    bool hidden = false;               // 游戏当前隐藏回合
+    std::optional<int> before_hidden;   // 隐藏前最后确认的回合，供回退判定
+};
 struct SynthesisState {
     std::uint64_t version = 0;         // 发布内容变化时加一
     SourceTime as_of{};                // 最新一帧的来源时间
@@ -75,7 +79,8 @@ struct SynthesisState {
     Screen screen;                     // 最新一帧的画面，不沿用
     int match = 0;                     // 本会话内第几局
     TrackedField<MatchResult> result;  // 本局结果，从结算页保留到下一局开始
-    TrackedField<int> round, funds;
+    TrackedRound round;
+    TrackedField<int> funds;
     TrackedField<Stage> stage;
     Countdown combat_end;
     TrackedField<CovenantBarAlignment> view_position;  // HUD 盟约栏视图位置，只取最新证据
@@ -92,10 +97,10 @@ std::optional<int> remaining_seconds(const SynthesisState&, SourceTime now);  //
 | 字段 | 新值如何确认 | 何时作废 | 依据 |
 | --- | --- | --- | --- |
 | 画面 | 不确认，直接取最新一帧 | 每帧覆盖 | 点击和决策只能基于屏幕上现在的画面 |
-| 回合 | 同一新值连续 2 次读出即确认；中间没有回合读数的帧不打断计数，读到其他值则重新计数。只接受递增 | 对局边界时清空 | 实测无 1 帧回合段；代价约 1 个采样间隔 |
+| 回合 | 同一数字连续读出 2 次即确认，未读出不打断计数。普通局内读到 1 次 `??` 就清空数字和候选，进入隐藏。再次确认数字后才解除隐藏，即使数字与隐藏前相同 | 对局边界时清空。进入隐藏时丢弃旧回合资金、倒计时和暂存读数，阶段照常更新 | 实测无 1 帧数字回合段；`??` 是明确的隐藏标记 |
 | 对局结果 | 1 帧结算页即发布 `completed` 或 `interrupted`，同时清空回合、资金、阶段和剩余时间 | 下一帧普通局内画面：清空结果，`match` 加一 | 结算页要求两处文字同时读准；之后的画面不属于这一局 |
-| 回合回退 | 连续 2 次读到 1 且之前回合大于 1，视为新对局；其他回退记为可疑并忽略 | — | 结算页漏采时的后备边界，参考 StrongholdAssistant 的「回合 1 且之前 >1」 |
-| 资金 | 所属回合已确认时，1 次读出即发布。当前帧未读到回合，且尚无已确认回合或有候选回合时，资金不发布 | 已确认回合变化时，旧回合资金作废。候选回合被放弃时，丢弃为它暂存的读数 | 读取器已有严格接受规则，实测无误读；1 帧值是真实变化 |
+| 回合回退 | 与本局最后确认的数字比较，隐藏期间也沿用它。此前大于 1 且连续 2 次读到 1，视为新对局。其他回退记为 `round_decrease` 并忽略 | 结算或新对局开始时清空隐藏状态和记住的数字 | 结算页漏采时的后备边界，参考 StrongholdAssistant 的「回合 1 且之前 >1」 |
+| 资金 | 回合已确认或隐藏且无候选时，1 次读出即发布，包括首次显示 `??` 和随后读不出回合的帧 | 进入隐藏或确认新回合时旧资金作废。重复读到 `??` 保留资金 | 读取器已有严格接受规则，实测无误读；1 帧值是真实变化 |
 | 阶段 | 1 次读出即确认，以最新读数为准 | 不按回合作废；新对局时清空 | 阶段直接可见，不等回合确认 |
 | 剩余时间 | 两次读数（间隔不超过 10 s）推出的结束时刻相差不超过 1.5 s。已确认后，与之相差不超过 1.5 s 的新读数只刷新支持帧，不改结束时刻 | 任一帧读到非战斗阶段，或已确认回合变化 | 读数逐秒递减；单帧读数不能证明时钟一致 |
 | 盟约栏视图位置 | 当前帧与上一帧都是普通局内、读出相同的阶段和回合、单帧对齐方式相同，且 `lattice_x` 相差不超过 1 基准像素，才发布；否则发布空 | 每帧重算，不沿用。非普通局内、未读出阶段或回合、或单帧未判定的帧同时清空候选 | 越界和移动中的帧可能单帧恰好对齐（F 帧 28、41），见[划动工具](swipe-tool.md#合成规则) |
@@ -104,7 +109,7 @@ std::optional<int> remaining_seconds(const SynthesisState&, SourceTime now);  //
 
 - **未知不等于默认值**。盟约栏视图位置除外，unknown 帧、特殊视角和结算页以外的局外画面不会清空字段，只是不更新 `observed_at`。字段变旧由消费者按 `observed_at` 判断，合成层不按时间淘汰（剩余时间除外，它本身就是时间）。
 - **只接受递增的来源时间**。来源时间不大于上一帧时，这一帧被拒绝并写入 `notes`。跨会话或跨开机的记录不在同一时钟域，调用方必须一次只送入一个会话的记录。
-- **回合一致性**适用于资金。当前帧读到回合时，资金归入该回合。未读到回合时，只有已确认回合且无候选回合，资金才归入已确认回合。资金只在所属回合为当前已确认回合时发布。无法归属的资金不保存、不发布。候选回合被放弃时丢弃为它暂存的读数。
+- **回合一致性**适用于资金。读到候选回合的帧只暂存资金，确认后发布，放弃候选时丢弃。候选期间读不出回合的帧不保存资金。
 
 ## 沿用值的三种情形
 
@@ -119,7 +124,9 @@ std::optional<int> remaining_seconds(const SynthesisState&, SourceTime now);  //
 
 ## 版本号与点击工具
 
-`version` 只在发布的值变化时加一：画面、已确认值或结束时刻变化。同一画面上没有变化的新帧只更新 `as_of`（2026-12-07 用户决定）。
+`replay-states` 和 `observe` 的 JSON 始终包含 `round.hidden`。当 `round.value` 为 `null` 时，`hidden=true` 表示游戏隐藏回合，`observed_at` 和 `supported_by` 指向最近显示 `??` 的帧。若 `hidden=false`，则尚未确认回合，两个来源字段均为 `null`。
+
+画面、已确认值、`round.hidden` 或结束时刻变化时，`version` 每帧只加一。只刷新支持帧不增加版本号。
 
 点击工具采用相同的值版本语义：`version` 不要求随每帧递增。观测是否更新由帧采集时间判断；点击请求仍以版本核对创建请求时看到的值，避免旧值请求在新值发布后继续执行。
 

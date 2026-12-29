@@ -42,12 +42,21 @@ void add_note(SynthesisState& state, const FrameObservation& frame, const char* 
 
 // Frames without a round read never interrupt confirmation; only a different read does.
 bool confirm_round(SynthesisState& state, const FrameObservation& frame, const SynthesisPolicy& policy) {
+    auto& field = state.round;
+    const auto last_number = field.hidden ? field.before_hidden : field.value;
+    if (frame.round_hidden) {
+        field = {};
+        field.hidden = true;
+        field.before_hidden = last_number;
+        field.observed_at = frame.captured_at;
+        field.supported_by = frame.record_id;
+        return false;
+    }
     if (!frame.round) return false;
 
     const auto reading = *frame.round;
-    auto& field = state.round;
-    const bool reset = reading == 1 && field.value && *field.value > 1;
-    if (field.value && reading < *field.value && !reset) {
+    const bool reset = reading == 1 && last_number && *last_number > 1;
+    if (last_number && reading < *last_number && !reset) {
         field.candidate.reset();
         field.candidate_reads = 0;
         add_note(state, frame, "round_decrease");
@@ -68,8 +77,7 @@ bool confirm_round(SynthesisState& state, const FrameObservation& frame, const S
     }
     if (field.candidate_reads < policy.round_confirmation_reads) return false;
 
-    field.candidate.reset();
-    field.candidate_reads = 0;
+    field = {};
     publish(field, reading, frame);
     return reset;
 }
@@ -101,8 +109,8 @@ std::optional<int> enemies_left(const std::string& progress) {
 }
 
 auto published_values(const SynthesisState& state) {
-    return std::tuple{state.match, state.result.value, state.round.value, state.funds.value, state.stage.value, state.combat_end.ends_at,
-                      state.view_position.value};
+    return std::tuple{state.match, state.result.value, state.round.value, state.round.hidden,
+                      state.funds.value, state.stage.value, state.combat_end.ends_at, state.view_position.value};
 }
 }
 
@@ -138,6 +146,8 @@ std::optional<FrameObservation> admit(const StateRecord& record) {
     }
     if (frame.screen.category == ScreenCategory::OrdinaryInGame) {
         if (record.round.status == "recognized") frame.round = record.round.value;
+        frame.round_hidden = record.round.status == "unknown" &&
+            record.round.reason == reason_name(FieldReason::RoundHiddenQuestionMarks);
         if (record.funds.status == "recognized") frame.funds = record.funds.value;
         if (record.remaining_time.status == "recognized") frame.remaining_seconds = record.remaining_time.value;
         if (record.stage.status == "recognized" && record.stage.value) {
@@ -158,6 +168,7 @@ SynthesisState step(SynthesisState state, const FrameObservation& frame, const S
     }
     const auto previous_values = published_values(state);
     const auto previous_round = state.round.value;
+    const bool entering_hidden = frame.round_hidden && !state.round.hidden;
     const bool screen_changed = state.screen != frame.screen;
     state.screen = frame.screen;
     state.as_of = frame.captured_at;
@@ -196,11 +207,13 @@ SynthesisState step(SynthesisState state, const FrameObservation& frame, const S
             state.stage = {};
             state.combat_end = {};
         } else {
+            // A hidden round and an as-yet unknown round both use the empty readings key.
+            if (entering_hidden) state.round_readings.clear();
             std::erase_if(state.round_readings, [&](const auto& entry) {
                 return entry.first != state.round.value && (!entry.first || entry.first != state.round.candidate);
             });
             const auto tag = frame.round ? frame.round : state.round.value;
-            if (state.round.value != previous_round) state.combat_end = {};
+            if (entering_hidden || state.round.value != previous_round) state.combat_end = {};
             if (frame.stage) publish(state.stage, *frame.stage, frame);
             const bool non_combat_stage = frame.stage && frame.stage != Stage::Combat;
             if (non_combat_stage) {
@@ -208,9 +221,10 @@ SynthesisState step(SynthesisState state, const FrameObservation& frame, const S
                 for (auto& entry : state.round_readings) entry.second.countdown_candidate = {};
             }
 
-            const bool read_funds = frame.funds && (frame.round || (state.round.value && !state.round.candidate));
+            const bool current_round = state.round.value || state.round.hidden;
+            const bool read_funds = frame.funds && (frame.round || (current_round && !state.round.candidate));
             const bool read_timer = frame.remaining_seconds && !non_combat_stage;
-            if ((read_funds || read_timer) && tag >= state.round.value) {
+            if ((read_funds || read_timer) && (tag == state.round.value || tag == state.round.candidate)) {
                 auto& readings = state.round_readings[tag];
                 if (read_funds) publish(readings.funds, *frame.funds, frame);
                 if (read_timer && read_countdown(state, readings.countdown_candidate, frame, policy) &&

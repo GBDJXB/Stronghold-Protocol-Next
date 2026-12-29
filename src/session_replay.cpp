@@ -30,7 +30,13 @@ template <class T> std::string value_json(const TrackedField<T>& field) {
            support_json(field.value.has_value(), field.observed_at, field.supported_by);
 }
 
-template <class T> std::string tracked_json(const TrackedField<T>& field) {
+std::string value_json(const TrackedRound& field) {
+    return "{\"value\":" + json_optional(field.value) +
+           support_json(field.value.has_value() || field.hidden, field.observed_at, field.supported_by) +
+           ",\"hidden\":" + (field.hidden ? "true" : "false");
+}
+
+std::string tracked_json(const auto& field) {
     return value_json(field) + ",\"candidate\":" + json_optional(field.candidate) +
            ",\"candidate_reads\":" + std::to_string(field.candidate_reads) + "}";
 }

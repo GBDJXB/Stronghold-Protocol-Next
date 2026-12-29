@@ -1,7 +1,10 @@
 #include "stronghold/state_synthesis.hpp"
+#include "stronghold/session_replay.hpp"
 #include "stronghold/state.hpp"
 #include "test_support.hpp"
 
+#include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <utility>
 
 namespace stronghold {
@@ -21,6 +24,12 @@ FrameObservation ordinary(int at, std::optional<int> round = {}, std::optional<i
     frame.funds = funds;
     frame.remaining_seconds = timer;
     frame.stage = stage;
+    return frame;
+}
+
+FrameObservation hidden_round(int at, std::optional<int> funds = {}) {
+    auto frame = ordinary(at, {}, funds);
+    frame.round_hidden = true;
     return frame;
 }
 
@@ -54,6 +63,115 @@ void round_confirmation() {
     expect(replay.state.round.value == 4 && replay.state.round.supported_by == "frame-22" &&
            replay.state.notes.size() == 1 && replay.state.notes.back().record_id == "frame-23" &&
            replay.state.notes.back().reason == "round_decrease", "Ordinary round decrease must be noted and ignored.");
+}
+
+void hidden_round_combat() {
+    Session replay;
+    replay.add(ordinary(1, 14, 6, Stage::Combat, 30));
+    replay.add(ordinary(2, 14, {}, Stage::Combat, 29));
+    replay.add(ordinary(3, 15, 9));
+    replay.add(hidden_round(4, 8));
+    const auto& state = replay.state;
+    expect(state.round.hidden && !state.round.value && !state.round.candidate && state.round.candidate_reads == 0 &&
+           state.round.observed_at == seconds(4) && state.round.supported_by == "frame-4" &&
+           state.funds.value == 8 && state.funds.supported_by == "frame-4" &&
+           !state.combat_end.ends_at && state.stage.value == Stage::Combat,
+           "The first hidden mark must replace the round and its readings, keeping the stage.");
+    replay.add(hidden_round(5));
+    auto unknown = ordinary(6);
+    unknown.screen = {ScreenCategory::Unknown, {}, "unknown"};
+    replay.add(unknown);
+    auto special = ordinary(7);
+    special.screen = {ScreenCategory::SpecialInGame, SpecialView::CovenantOverlay, "panel"};
+    replay.add(special);
+    expect(state.round.hidden && state.funds.value == 8 && state.funds.supported_by == "frame-4",
+           "Repeated marks and intervening screens must preserve hidden-round funds.");
+    replay.add(ordinary(8, {}, 0, Stage::Rest));
+    expect(state.funds.value == 0 && state.funds.supported_by == "frame-8",
+           "Unreadable round digits must allow new funds while hidden.");
+    for (int at : {9, 10}) {
+        auto boss = ordinary(at, {}, {}, Stage::Combat, 40 - at);
+        boss.screen.reason = reason_name(OrdinaryReason::BossCombatStructure);
+        replay.add(boss);
+    }
+    expect(state.round.hidden && !state.round.value && state.round.observed_at == seconds(5) &&
+           state.round.supported_by == "frame-5" && state.stage.value == Stage::Combat &&
+           state.combat_end.ends_at == seconds(40), "Boss combat must keep the latest mark and confirm its own timer.");
+    replay.add(ordinary(11, 15));
+    replay.add(ordinary(12, {}, 7));
+    expect(state.round.hidden && !state.round.value && state.round.candidate == 15 && state.funds.value == 0,
+           "A candidate must keep the round hidden and prevent untagged funds from publishing.");
+    replay.add(ordinary(13, 15));
+    expect(!state.round.hidden && state.round.value == 15 && !state.funds.value && !state.combat_end.ends_at,
+           "Confirming a visible round must discard hidden readings and never revive abandoned funds.");
+}
+
+void hidden_round_boundaries() {
+    Session replay;
+    replay.add(ordinary(1, 14));
+    replay.add(ordinary(2, 14, 7));
+    replay.add(hidden_round(3));
+    expect(!replay.state.funds.value, "Entering a hidden round without funds must drop the old funds.");
+    replay.add(hidden_round(4, 5));
+    replay.add(ordinary(5, 13, 9));
+    expect(replay.state.round.hidden && !replay.state.round.candidate && replay.state.funds.value == 5 &&
+           replay.state.notes.size() == 1 && replay.state.notes.back().reason == "round_decrease",
+           "A repeated mark must preserve the last number for decrease checks.");
+    replay.add(ordinary(6, 14, 4));
+    expect(replay.state.round.hidden && replay.state.round.candidate == 14 && replay.state.funds.value == 5,
+           "Even the previous number must be confirmed again, with its funds withheld.");
+    replay.add(ordinary(7, 14));
+    expect(!replay.state.round.hidden && replay.state.round.value == 14 && replay.state.funds.value == 4,
+           "Two reads of the previous number must confirm it and release its funds.");
+
+    const auto match = replay.state.match;
+    replay.add(hidden_round(8, 6));
+    replay.add(ordinary(9, 1, 3, Stage::Rest));
+    expect(replay.state.match == match && replay.state.round.hidden && replay.state.round.candidate == 1,
+           "One read of round one must not start a new match.");
+    replay.add(ordinary(10, 1, 3, Stage::Rest));
+    expect(replay.state.match == match + 1 && !replay.state.round.hidden && replay.state.round.value == 1 &&
+           !replay.state.stage.value && !replay.state.funds.value,
+           "A confirmed reset after a hidden round must clear the old match.");
+}
+
+void hidden_round_version() {
+    Session replay;
+    replay.add(ordinary(1));
+    const auto version = replay.state.version;
+    replay.add(hidden_round(2));
+    expect(replay.state.version == version + 1, "Hiding an unknown round alone must advance the version.");
+    replay.add(hidden_round(3));
+    replay.add(ordinary(4, 1));
+    expect(replay.state.version == version + 1 && replay.state.round.supported_by == "frame-3",
+           "Refreshing hidden evidence and adding a candidate must not advance the version.");
+    replay.add(ordinary(5, 1));
+    expect(replay.state.version == version + 2 && replay.state.match == 0 && replay.state.round.value == 1 &&
+           !replay.state.round.hidden, "Without an earlier number, round one must confirm in the current match.");
+}
+
+void hidden_round_json() {
+    using namespace winrt::Windows::Data::Json;
+    Session replay;
+    const auto round_json = [&](const FrameObservation& frame) {
+        replay.add(frame);
+        const auto fields = synthesis_fields_json(frame, replay.state, 0);
+        return JsonObject::Parse(winrt::to_hstring("{" + fields + "}")).GetNamedObject(L"round");
+    };
+    const auto unknown = round_json(ordinary(1));
+    expect(!unknown.GetNamedBoolean(L"hidden") && unknown.GetNamedValue(L"observed_at").ValueType() == JsonValueType::Null &&
+           unknown.GetNamedValue(L"supported_by").ValueType() == JsonValueType::Null,
+           "An unknown round must have no evidence and an explicit false hidden flag.");
+    replay.add(ordinary(2, 14));
+    const auto visible = round_json(ordinary(3, 14));
+    expect(!visible.GetNamedBoolean(L"hidden") && visible.GetNamedNumber(L"value") == 14 &&
+           visible.GetNamedString(L"supported_by") == L"frame-3", "A visible round must serialize its number and evidence.");
+    replay.add(hidden_round(4));
+    const auto hidden = round_json(ordinary(5, 15));
+    expect(hidden.GetNamedBoolean(L"hidden") && hidden.GetNamedValue(L"value").ValueType() == JsonValueType::Null &&
+           hidden.GetNamedString(L"observed_at") == L"40000000" && hidden.GetNamedString(L"supported_by") == L"frame-4" &&
+           hidden.GetNamedNumber(L"candidate") == 15 && hidden.Size() == 6,
+           "A pending number must leave the hidden mark and its evidence in replay JSON.");
 }
 
 void tagged_fields() {
@@ -99,6 +217,13 @@ void funds_before_round_confirmation() {
     replay.add(ordinary(4, 1));
     expect(replay.state.round.value == 1 && !replay.state.funds.value,
            "Round confirmation must not publish earlier funds with no known round.");
+
+    Session hidden;
+    hidden.add(ordinary(1, {}, {}, Stage::Combat, 9));
+    hidden.add(ordinary(2, {}, {}, Stage::Combat, 8));
+    hidden.add(hidden_round(3));
+    hidden.add(ordinary(4, {}, {}, Stage::Combat, 6));
+    expect(!hidden.state.combat_end.ends_at, "A hidden round must discard timer evidence even without a prior number.");
 }
 
 void abandoned_round_funds() {
@@ -185,6 +310,16 @@ void settlement_boundary() {
     withheld.add(ordinary(21, 5));
     expect(withheld.state.round.value == 5 && !withheld.state.funds.value,
            "Funds withheld from the ended match must not appear in the next one.");
+
+    withheld.add(hidden_round(22, 6));
+    withheld.add(settlement(23, MatchResult::Completed));
+    expect(!withheld.state.round.hidden && !withheld.state.round.value && !withheld.state.funds.value,
+           "Settlement must clear a hidden round.");
+    withheld.add(hidden_round(24));
+    withheld.add(ordinary(25, 2));
+    withheld.add(ordinary(26, 2));
+    expect(withheld.state.round.value == 2 && withheld.state.notes.empty(),
+           "The previous match's number must not constrain a new match that starts hidden.");
 }
 
 void countdown() {
@@ -463,11 +598,24 @@ void admit_record() {
     record.covenant_bar.alignment = Alignment::LeftAligned;
     expect(admit(record).value().covenant_bar == CovenantBarView{Alignment::LeftAligned, 570.86},
            "Admission must copy the observed alignment and full-precision lattice position.");
+
+    record.round.status = "unknown";
+    record.round.value.reset();
+    record.round.reason = reason_name(FieldReason::RoundCoveredByBossBar);
+    expect(!admit(record).value().round_hidden, "A covered round box must not count as a hidden mark.");
+    record.round.reason = reason_name(FieldReason::RoundHiddenQuestionMarks);
+    expect(admit(record).value().round_hidden, "Admission must preserve the hidden mark in ordinary play.");
+    record.category = "special_in_game";
+    expect(!admit(record).value().round_hidden, "Special screens must not supply hidden marks.");
 }
 }
 
 void run_state_synthesis_tests() {
     round_confirmation();
+    hidden_round_combat();
+    hidden_round_boundaries();
+    hidden_round_version();
+    hidden_round_json();
     tagged_fields();
     funds_before_round_confirmation();
     abandoned_round_funds();

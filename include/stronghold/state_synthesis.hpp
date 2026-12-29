@@ -41,6 +41,7 @@ struct FrameObservation {
     std::optional<CovenantBarView> covenant_bar;
     // Set only on the settlement page that ends a match.
     std::optional<MatchResult> settlement;
+    bool round_hidden = false;
 };
 
 struct SynthesisPolicy {
@@ -55,6 +56,12 @@ template <class T> struct TrackedField {
     std::string supported_by;
     std::optional<T> candidate;
     int candidate_reads = 0;
+};
+
+struct TrackedRound : TrackedField<int> {
+    bool hidden = false;
+    // Used only for decrease and match boundary checks while the number is hidden.
+    std::optional<int> before_hidden;
 };
 
 struct Countdown {
@@ -75,7 +82,8 @@ struct SynthesisState {
     int match = 0;
     // The result of match `match`, kept from its settlement page until the next match starts.
     TrackedField<MatchResult> result;
-    TrackedField<int> round, funds;
+    TrackedRound round;
+    TrackedField<int> funds;
     TrackedField<Stage> stage;
     Countdown combat_end;
     TrackedField<CovenantBarAlignment> view_position;

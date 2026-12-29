@@ -86,7 +86,7 @@
 
 | `type` | 含义 | 字段 |
 | --- | --- | --- |
-| `frame` | 一帧之后的合成状态 | `session`、`capture`、`frame_age_ms`（未知时为 `null`），其余与 `replay-states` 的帧相同 |
+| `frame` | 一帧之后的合成状态 | `session`、`capture`、`frame_age_ms`（未知时为 `null`），其余与 `replay-states` 的帧相同；`round.hidden` 始终存在，`value=null` 且 `hidden=true` 表示游戏隐藏回合 |
 | `frame_failed` | 一帧识别失败或没有来源时间，已跳过 | `session`、`capture`、`error` |
 | `frames_dropped` | 丢弃了若干帧 | `count`、`reason`：`queue_full` 或 `source_time_not_increasing` |
 | `capture_unavailable` | 连续失败达到上限，每次中断只输出一次 | `failures`、最近一次的 `error` |
