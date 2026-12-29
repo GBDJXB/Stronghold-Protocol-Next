@@ -145,6 +145,7 @@ int count_boss_bar_red(const ReferenceView& view) {
     return red;
 }
 struct CountdownCounts {
+    bool (*is_ink)(int,int,int);
     int pixels=0;
     std::size_t glyph_runs=0;
     int first_ink_column=0, last_ink_column=0;
@@ -155,7 +156,7 @@ bool countdown_green(int r,int g,int b) { return r<=45 && g>=205 && b>=150 && b<
 // Near RGB (239,84,17). No other development frame has more than 59 such pixels in the digit crop.
 bool countdown_orange(int r,int g,int b) { return r>=215 && g>=60 && g<=115 && b<=50; }
 CountdownCounts count_countdown(const Frame& digits,bool (*is_ink)(int,int,int)) {
-    CountdownCounts counts;
+    CountdownCounts counts{is_ink};
     bool previous=false;
     for(int x=0;x<digits.width;++x) {
         int ink_in_column=0;
@@ -177,24 +178,20 @@ CountdownCounts count_countdown(const Frame& digits,bool (*is_ink)(int,int,int))
     return counts;
 }
 
-// The text model merges adjacent ones, reading 111 as 1. On the seven-segment countdown a one lights only the
-// right-hand segments, so its run is under half as wide as any other digit. The text is accepted only when it
-// equals the run pattern with each group of adjacent narrow runs collapsed to one 1; the ones are then restored.
-std::string expand_collapsed_ones(const std::string& text,const CountdownCounts& counts) {
-    constexpr int widest_one=19;  // ones measure 8-9 reference pixels, other digits 35-39
-    const auto is_one=[&](std::size_t run) { return counts.runs[run].second-counts.runs[run].first+1<=widest_one; };
-    std::string collapsed, expanded;
-    for(std::size_t run=0;run<counts.runs.size();++run) {
-        if(is_one(run)) {
-            if(run==0 || !is_one(run-1)) collapsed+='1';
-            expanded+='1';
-            continue;
+// A one has two saturated vertical strokes with a gap at the waist. Check the
+// cores row by row so a clipped stroke cannot pass on its bounding box alone.
+bool countdown_one(const Frame& digits,const CountdownCounts& counts,int first,int last) {
+    for(int y=0;y<digits.height;++y) {
+        int ink=0;
+        for(int x=first;x<=last;++x) {
+            const auto i=(static_cast<std::size_t>(y)*digits.width+x)*3;
+            if(counts.is_ink(digits.rgb[i],digits.rgb[i+1],digits.rgb[i+2])) ++ink;
         }
-        if(collapsed.size()>=text.size() || text[collapsed.size()]=='1') return {};
-        expanded+=text[collapsed.size()];
-        collapsed+=text[collapsed.size()];
+        if(((y>=12 && y<=31) || (y>=49 && y<=68)) && ink<5) return false;
+        if((y==9 || y==71) && ink<2) return false;
+        if(y>=39 && y<=40 && ink>1) return false;
     }
-    return collapsed==text ? expanded : std::string{};
+    return true;
 }
 
 TextObservation read_countdown(NeuralTextRecognizer& characters,const Frame& digits,const CountdownCounts& counts,int padding) {
@@ -203,9 +200,39 @@ TextObservation read_countdown(NeuralTextRecognizer& characters,const Frame& dig
     const int left=counts.glyph_runs==3 ? 0 : std::max(0,counts.first_ink_column-padding);
     const int right=counts.glyph_runs==3 ? digits.width : std::min(digits.width,counts.last_ink_column+1+padding);
     const auto whole=characters.read(digits,left,0,right-left,digits.height);
-    if(whole.text.size()>=counts.glyph_runs) return whole;
-    const auto expanded=expand_collapsed_ones(whole.text,counts);
-    return expanded.empty() ? whole : TextObservation{expanded,whole.confidence};
+    if(counts.glyph_runs<2 || counts.glyph_runs>3) return whole;
+    if(whole.confidence>=.95 && whole.text.size()==counts.glyph_runs &&
+       whole.text.find_first_not_of("0123456789")==std::string::npos) return whole;
+
+    // Right-aligned cells have a 48-pixel pitch. Only retry if a complete one
+    // could have confused the model (merged, dropped or spurious characters).
+    bool has_one=false;
+    int expected_right=145-48*(static_cast<int>(counts.glyph_runs)-1);
+    for(const auto& [first,last] : counts.runs) {
+        const int width=last-first+1;
+        if(std::abs(last-expected_right)>3) return whole;
+        expected_right+=48;
+        if(width>=34 && width<=39) continue;
+        if(width<8 || width>9 || !countdown_one(digits,counts,first,last)) return whole;
+        has_one=true;
+    }
+    if(!has_one) return whole;
+
+    TextObservation result{"",1.0};
+    for(const auto& [first,last] : counts.runs) {
+        if(last-first+1<=9) {
+            result.text+='1';
+            continue;
+        }
+        const int start=std::max(0,first-padding);
+        const int end=std::min(digits.width,last+1+padding);
+        const auto digit=characters.read(digits,start,0,end-start,digits.height);
+        if(digit.text.size()!=1 || digit.text[0]<'0' || digit.text[0]>'9' || digit.text=="1" ||
+           !(digit.confidence>=.95)) return whole;
+        result.text+=digit.text;
+        result.confidence=std::min(result.confidence,digit.confidence);
+    }
+    return result;
 }
 
 int count_transition_chevron_pixels(const ReferenceView& view) {

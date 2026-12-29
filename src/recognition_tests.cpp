@@ -66,7 +66,8 @@ void test_development_fields() {
     if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
     OcrModels models(maa);
     struct CountdownSample { int frame_index, seconds; };
-    constexpr CountdownSample win_samples[]={{337,115},{342,100},{395,101},{438,113},{212,80},{60,25}};
+    constexpr CountdownSample win_samples[]={{494,111},{337,115},{342,100},{395,101},{438,113},{212,80},{60,25}};
+    constexpr CountdownSample tall_samples[]={{852,116},{859,101}};
     constexpr CountdownSample loss_samples[]={{38,35},{108,19}};
     constexpr CountdownSample resumed_samples[]={{359,111},{573,111},{358,113},{750,49}};
     struct StageSample { int frame_index; bool completed; };
@@ -169,7 +170,7 @@ void test_development_fields() {
         const std::vector<ScreenSample> tall_screens{
             {886,"unknown","insufficient_supported_text",{}},{887,"out_of_game","match_settlement_completed",{}},
             {890,"out_of_game","match_settlement_completed",{}},{891,"out_of_game","protocol_entry_text_anchors",{}}};
-        check_package(tall_package,"tall package",std::array<CountdownSample,0>{},std::array<StageSample,0>{},tall_screens);
+        check_package(tall_package,"tall package",tall_samples,std::array<StageSample,0>{},tall_screens);
     }
     if(has_squad) {
         const std::vector<ScreenSample> squad_screens{
@@ -196,10 +197,14 @@ void test_development_fields() {
         std::cout << "recognition: development damage share frames " << shares.size() << '/' << shares.size() << " passed\n";
     }
     if(has_two_boss) {
-        for(const auto& [frame_index,seconds] : {std::pair{1031,8},std::pair{1035,0}}) {
+        // The opening overlay hides the lower stroke of the hundreds digit.
+        const auto covered=analyze_capture(load_arkocr_frame(two_boss_package,978),models);
+        if(covered.remaining_time.reason!="unreadable_countdown" || covered.remaining_time.value)
+            throw Error("test_failed","A partially covered countdown was accepted");
+        for(const auto& [frame_index,seconds] : {std::pair{1029,12},std::pair{1031,8},std::pair{1035,0}}) {
             const auto observed=analyze_capture(load_arkocr_frame(two_boss_package,frame_index),models);
             if(observed.reason!="boss_panorama_view_label" || observed.remaining_time.value!=seconds)
-                throw Error("test_failed","The orange countdown of a boss fight was not read at frame "+std::to_string(frame_index));
+                throw Error("test_failed","The countdown of a boss fight was not read at frame "+std::to_string(frame_index));
         }
         struct LayersSample { std::string name; std::optional<int> layers, with_temporary; bool operator==(const LayersSample&) const = default; };
         const auto layers_at=[&](int frame_index) {
