@@ -1,4 +1,6 @@
 """Synthetic checks for scripts/package_dev.py. Run: python -X utf8 -m unittest scripts/test_package_dev.py"""
+import _winapi
+import argparse
 import json
 import sys
 import tempfile
@@ -75,6 +77,18 @@ class RegistryTest(unittest.TestCase):
         finally:
             pd.git_state = saved
         self.assertFalse((self.tmp / "o").exists())
+
+    def test_disconnected_material_drive_is_refused_not_skipped(self):
+        packages, target = self.tmp / "pk", self.tmp / "drive"
+        packages.mkdir()
+        target.mkdir()
+        _winapi.CreateJunction(str(target), str(packages / f"arkocr-20261217T084241Z-{DEV}"))
+        target.rmdir()
+        args = argparse.Namespace(split=self.tmp / "split.json", packages=packages, wgc_dataset=[])
+        with self.assertRaisesRegex(pd.Refused, "not connected"):
+            pd.package_dir(packages, DEV)
+        with self.assertRaisesRegex(pd.Refused, "not connected"):
+            pd.regress_jobs(args)
 
     def test_package_key_accepts_full_id_or_key_only(self):
         self.assertEqual(pd.package_key(f"arkocr-20261217T081203Z-{DEV}"), DEV)

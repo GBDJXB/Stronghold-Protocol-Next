@@ -13,7 +13,7 @@ description: 用一个 arkocr 开发数据包检验和改进识别器：全量�
 
 - 数据包必须已在 `split.json` 登记。脚本拒绝未登记的包，也拒绝用 `--purpose development` 读验收包，退出码 2。被拒时停下来问用户这批素材的用途，不要改登记绕过检查。
 - 验收包在代码冻结前不解压、不看图、不跑识别。脚本只能防止误跑，手动打开图片同样违反规则。
-- 数据包要先解压到 `captures/arkocr-packages/extracted/`，并在 `received.json` 中有记录。
+- 数据包要先解压到 `captures/arkocr-packages/extracted/`，并在 `received.json` 中有记录。已归档到移动硬盘的包要先接上硬盘，见 `docs/materials.md`。
 - 用 `pwsh -File scripts/build.ps1` 构建本分支的 Release 版 `stronghold-capture.exe`，或者用 `--exe` 指定一个已有版本。要对比的每个版本都复制一份到任务目录，回归时需要两个固定的 exe。
 - MAA 安装目录由用户提供，作为 `--maa-root` 传入。
 

@@ -86,11 +86,19 @@ def package_key(package: str) -> str:
     return m.group(1)
 
 
+def require_connected(pkg: Path) -> None:
+    """An archived package is a junction to the material drive (scripts/materials.py)."""
+    if pkg.is_junction() and not pkg.exists():
+        raise Refused(f"{pkg.name} is on the material drive, which is not connected. Connect it, "
+                      "then run scripts/materials.py link if its drive letter changed.")
+
+
 def package_dir(root: Path, key: str) -> Path:
     hits = sorted(root.glob(f"arkocr-*-{key}"))
     if len(hits) != 1:
         raise Refused(f"expected one extracted package for {key} under {root}, found {len(hits)}. "
                       "Extract the zip from captures/arkocr-packages/zips first.")
+    require_connected(hits[0])
     return hits[0]
 
 
@@ -391,12 +399,13 @@ def cmd_score(args) -> int:
 def regress_jobs(args) -> list[tuple[str, list[str]]]:
     split = Split.load(args.split)
     jobs, skipped = [], []
-    for pkg in sorted(p for p in args.packages.iterdir() if p.is_dir()):
+    for pkg in sorted(p for p in args.packages.iterdir() if p.is_dir() or p.is_junction()):
         key = package_key(pkg.name)
         if key in split.acceptance:
             skipped.append(key)
             continue
         split.check(key, "development")
+        require_connected(pkg)
         for n in frame_numbers(pkg):
             jobs.append((f"{key}:{n:06d}", ["--archive", str(pkg), "--frame", str(n)]))
     if skipped:

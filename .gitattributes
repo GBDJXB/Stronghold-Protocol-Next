@@ -1,3 +1,4 @@
 /.githooks/pre-commit text eol=lf
 # Fixtures are pinned by SHA256 of their exact bytes; never convert line endings.
 scripts/fixtures/** -text whitespace=cr-at-eol
+/materials/** text eol=lf linguist-generated
