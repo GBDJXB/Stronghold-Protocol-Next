@@ -185,6 +185,8 @@ void test_development_fields() {
     }
     if(has_choice) {
         const std::vector<ScreenSample> choice_screens{
+            {862,"unknown","insufficient_supported_text",{}},{876,"unknown","insufficient_supported_text",{}},
+            {873,"unknown","insufficient_supported_text",{}},
             {404,"special_in_game","role_skill_panel_heading",{}},{405,"special_in_game","role_skill_panel_heading",{}},
             {762,"special_in_game","role_skill_panel_heading",{}},{443,"special_in_game","role_skill_panel_heading",{}},
             {445,"ordinary_in_game",rest,0},{1060,"ordinary_in_game",rest,0}};

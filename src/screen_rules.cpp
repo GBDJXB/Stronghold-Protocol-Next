@@ -231,8 +231,11 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
     const auto& ready=read(TextAnchor::Ready);
     const auto& refresh=read(TextAnchor::Refresh);
     const auto& close=read(TextAnchor::ShopClose);
-    if(round.text=="回合" && round.confidence>=.95 && rest.text=="休息一下" && rest.confidence>=.95 &&
-       ready.text=="准备就绪" && ready.confidence>=.95 && close.confidence>=.95 &&
+    evidence.push_back("round_label_bright_pixels="+std::to_string(observations.round_label_bright_pixels));
+    // A choice page dims the whole rest screen but leaves its text readable.
+    const bool rest_hud=round.text=="回合" && round.confidence>=.95 && rest.text=="休息一下" && rest.confidence>=.95 &&
+        observations.round_label_bright_pixels>=40;
+    if(rest_hud && ready.text=="准备就绪" && ready.confidence>=.95 && close.confidence>=.95 &&
        ((refresh.text=="刷新" && refresh.confidence>=.95 && close.text=="收起") || close.text=="展开"))
         return finish(OrdinaryRest{});
 
@@ -268,7 +271,7 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
         return finish(Rejected{RejectReason::CombatTransitionAnimation});
     // The shop buttons are absent while the shop is collapsed and faint while it opens.
     // The funds pill stays, and the round banner and the enemy preview cover the playfield.
-    if(round_visible && rest.text=="休息一下" && rest.confidence>=.95) {
+    if(rest_hud) {
         const auto& funds=observations.funds_layout;
         const int regions=observations.combat_structure.visible_regions;
         evidence.push_back("rest_funds_icon_pixels="+std::to_string(funds.yellow_icon_pixels)+

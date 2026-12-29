@@ -24,8 +24,11 @@ std::string text_evidence(const char* name,const TextObservation& reading) {
     return std::string(name)+"="+reading.text+";confidence="+std::to_string(reading.confidence);
 }
 
+// Nothing is read, and the HUD is at its normal brightness.
 ScreenObservations blank_observations() {
-    return {};
+    ScreenObservations observations;
+    observations.round_label_bright_pixels=40;
+    return observations;
 }
 
 void set(ScreenObservations& observations,TextAnchor anchor,std::string text,double confidence) {
@@ -314,6 +317,12 @@ void run_screen_rules_tests() {
         expect_rejected(leaving,RejectReason::CombatTransitionAnimation,
             "unsupported_combat_transition_animation","The exit from rest passed as ordinary rest");
 
+        for(auto dimmed : {collapsed,expanded,bare}) {
+            dimmed.round_label_bright_pixels=39;
+            expect_rejected(dimmed,RejectReason::InsufficientSupportedText,
+                "insufficient_supported_text","Rest dimmed by a choice page passed as ordinary rest");
+        }
+
         auto combat=blank_observations();
         set(combat,TextAnchor::RoundLabel,"回合",.95);
         set(combat,TextAnchor::CombatEscapeControl,"ESC",.95);
@@ -539,6 +548,7 @@ void run_screen_rules_tests() {
             text_evidence("ready",combat.text_at(TextAnchor::Ready)),
             text_evidence("refresh",combat.text_at(TextAnchor::Refresh)),
             text_evidence("shop_close",combat.text_at(TextAnchor::ShopClose)),
+            "round_label_bright_pixels=40",
             text_evidence("combat_escape_control",combat.text_at(TextAnchor::CombatEscapeControl)),
             text_evidence("combat_view_control",combat.text_at(TextAnchor::CombatViewControl)),
             text_evidence("combat_phase_animation",combat.text_at(TextAnchor::CombatPhaseAnimation)),
@@ -592,6 +602,7 @@ void run_screen_rules_tests() {
             text_evidence("ready",rest.text_at(TextAnchor::Ready)),
             text_evidence("refresh",rest.text_at(TextAnchor::Refresh)),
             text_evidence("shop_close",rest.text_at(TextAnchor::ShopClose)),
+            "round_label_bright_pixels=40",
             text_evidence("round",rest.round_digits),
             text_evidence("funds",rest.funds_digits),
             "funds_yellow_icon_pixels=200"
