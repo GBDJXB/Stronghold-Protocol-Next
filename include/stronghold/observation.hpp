@@ -48,6 +48,11 @@ struct FundsLayoutCounts {
     bool outside_glyph = false;
     std::size_t glyph_runs = 0;
 };
+// Reads of the skill name line in a role skill panel; all empty when no panel edge is found.
+struct RoleSkillHeading {
+    TextObservation text, alternate;
+    TextObservation narrow;  // read only when text is certain but has no brackets
+};
 struct ModelIdentity {
     std::string model_sha256, dictionary_sha256;
 };
@@ -64,7 +69,8 @@ struct ScreenObservations {
     int countdown_orange_pixels = 0;  // the digits turn orange for the last ten seconds; counted when they are not green
     std::size_t countdown_glyph_runs = 0;
     TextObservation covenant_activation;
-    std::array<TextObservation,2> role_skill_headings;
+    // The panel opens beside the role avatar: at the top right in rest, at the bottom right in combat.
+    RoleSkillHeading rest_role_skill, combat_role_skill;
     TextObservation round_digits;
     TextObservation round_digits_inner;  // read only when round_digits is uncertain
     // The same crops read by the character model, only when the general model is uncertain about an enemy count.

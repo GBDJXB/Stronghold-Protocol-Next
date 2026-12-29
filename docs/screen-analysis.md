@@ -4,7 +4,7 @@
 
 - 完整信息页返回 `unknown`，原因为 `unsupported_information_page`。验证固定右栏的「敌方领袖」和两行「特训敌人」标签，覆盖左侧列表的各个滚动位置和使用同一右栏的赛前信息确认页。
 - 盟约详情浮层返回 `special_in_game/covenant_overlay`，原因为 `covenant_panel_activation`。先搜索深色标题栏和圆形图标，再验证相对图标位置的激活条。未显示层数的浮层也可以识别。
-- 角色技能浮层返回 `special_in_game/role_skill_overlay`，原因为 `role_skill_panel_heading`。验证角色头像左侧的深色面板和括号内的技能标题。
+- 角色技能浮层返回 `special_in_game/role_skill_overlay`，原因为 `role_skill_panel_heading`。验证角色头像左侧的深色面板和括号内的技能标题。头像在休整时位于右上角，在战斗中位于右下角，两处都检查。
 - 作战结果返回 `unknown/unsupported_result_overlay`。画面分类先检查覆盖层和拒识条件，再确认普通局内。两个特殊视角的普通字段均为 `unknown/screen_not_supported`。旧版 schema 2 存档中的 `information` 和 `result` 可作为历史结果读回。
 
 ## 分类解耦和开发记录（2026-11-16，历史）

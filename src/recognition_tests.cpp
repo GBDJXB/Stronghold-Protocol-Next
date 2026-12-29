@@ -50,7 +50,7 @@ void test_parallel_reads() {
 
 void test_development_fields() {
     // Static because 64 KB per path overflows the 1 MB stack.
-    static wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, dark_package[32768]{}, tall_package[32768]{}, squad_package[32768]{}, maa[32768]{};
+    static wchar_t win_package[32768]{}, loss_package[32768]{}, resumed_package[32768]{}, two_boss_package[32768]{}, dark_package[32768]{}, tall_package[32768]{}, squad_package[32768]{}, choice_package[32768]{}, maa[32768]{};
     const bool has_win=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_WIN_PACKAGE",win_package,32768)!=0;
     const bool has_loss=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_LOSS_PACKAGE",loss_package,32768)!=0;
     const bool has_resumed=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_RESUMED_PACKAGE",resumed_package,32768)!=0;
@@ -62,7 +62,9 @@ void test_development_fields() {
     const bool has_tall=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_TALL_PACKAGE",tall_package,32768)!=0;
     // The custom squad pages outside a match.
     const bool has_squad=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_SQUAD_PACKAGE",squad_package,32768)!=0;
-    if(!has_win && !has_loss && !has_resumed && !has_two_boss && !has_dark && !has_tall && !has_squad) return;
+    // A win with a command choice page in rest and the role skill panel open in combat.
+    const bool has_choice=GetEnvironmentVariableW(L"STRONGHOLD_DEVELOPMENT_CHOICE_PACKAGE",choice_package,32768)!=0;
+    if(!has_win && !has_loss && !has_resumed && !has_two_boss && !has_dark && !has_tall && !has_squad && !has_choice) return;
     if(!GetEnvironmentVariableW(L"STRONGHOLD_MAA_ROOT",maa,32768)) throw Error("test_failed","Missing MAA root");
     OcrModels models(maa);
     struct CountdownSample { int frame_index, seconds; };
@@ -180,6 +182,13 @@ void test_development_fields() {
             {5,"unknown","insufficient_supported_text",{}},{49,"unknown","unsupported_loading_feedback",{}},
             {42,"out_of_game","protocol_entry_text_anchors",{}}};
         check_package(squad_package,"squad package",std::array<CountdownSample,0>{},std::array<StageSample,0>{},squad_screens);
+    }
+    if(has_choice) {
+        const std::vector<ScreenSample> choice_screens{
+            {404,"special_in_game","role_skill_panel_heading",{}},{405,"special_in_game","role_skill_panel_heading",{}},
+            {762,"special_in_game","role_skill_panel_heading",{}},{443,"special_in_game","role_skill_panel_heading",{}},
+            {445,"ordinary_in_game",rest,0},{1060,"ordinary_in_game",rest,0}};
+        check_package(choice_package,"choice package",std::array<CountdownSample,0>{},std::array<StageSample,0>{},choice_screens);
     }
     if(has_loss) check_package(loss_package,"loss package",loss_samples,loss_stages,loss_screens);
     if(has_resumed) {

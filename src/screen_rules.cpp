@@ -1,4 +1,5 @@
 #include "stronghold/screen_rules.hpp"
+#include <optional>
 #include <regex>
 #include <string_view>
 #include <utility>
@@ -36,6 +37,15 @@ Field<int> parse_round(const ScreenObservations& observations,std::vector<std::s
         }
     }
     return field;
+}
+
+// The skill name sits alone on its line. Enemy preview bullets also start with a bracketed name, but
+// their description continues after it.
+std::string_view heading_name(std::string_view line) {
+    for(const auto [open,close] : {std::pair<std::string_view,std::string_view>{"【","】"},{"[","]"}})
+        if(line.size()>open.size()+close.size() && line.starts_with(open) && line.ends_with(close))
+            return line.substr(open.size(),line.size()-open.size()-close.size());
+    return {};
 }
 
 constexpr int funds_icon_min_pixels=200;
@@ -193,21 +203,26 @@ ClassifiedScreen classify(const ScreenObservations& observations) {
            (activation.confidence>=.75 && std::regex_search(activation.text,fraction)))
             return finish(Special{SpecialView::CovenantOverlay});
     }
-    constexpr const char* heading_names[]{"role_skill_heading","role_skill_heading_alternate"};
-    for(std::size_t index=0;index<observations.role_skill_headings.size();++index) {
-        const auto& skill=observations.role_skill_headings[index];
-        if(skill.text.empty()) continue;
-        append_text_evidence(evidence,heading_names[index],skill);
+    const auto heading_view=[&](const char* reading_name,const TextObservation& skill) -> std::optional<SpecialView> {
+        if(skill.text.empty()) return {};
+        append_text_evidence(evidence,reading_name,skill);
+        if(skill.confidence<.75) return {};
         // The layer count in the header of the covenant panel falls in the same crop.
-        if(skill.confidence>=.75 && skill.text.starts_with("层数"))
-            return finish(Special{SpecialView::CovenantOverlay});
-        // The skill name sits alone on its line. Enemy preview bullets also start with a bracketed name, but
-        // their description continues after it.
-        const auto has_heading=[&](std::string_view open,std::string_view close) {
-            return skill.text.size()>open.size()+close.size() && skill.text.starts_with(open) && skill.text.ends_with(close);
-        };
-        if(skill.confidence>=.75 &&
-           (has_heading("【","】") || has_heading("[","]")))
+        if(skill.text.starts_with("层数")) return SpecialView::CovenantOverlay;
+        if(!heading_name(skill.text).empty()) return SpecialView::RoleSkillOverlay;
+        return {};
+    };
+    const auto& rest_skill=observations.rest_role_skill;
+    const auto& combat_skill=observations.combat_role_skill;
+    if(const auto view=heading_view("role_skill_heading",rest_skill.text)) return finish(Special{*view});
+    if(const auto view=heading_view("role_skill_heading_alternate",rest_skill.alternate)) return finish(Special{*view});
+    if(const auto view=heading_view("combat_role_skill_heading",combat_skill.text)) return finish(Special{*view});
+    if(const auto view=heading_view("combat_role_skill_heading_alternate",combat_skill.alternate)) return finish(Special{*view});
+    for(const auto* skill : {&rest_skill,&combat_skill}) {
+        if(skill->narrow.text.empty()) continue;
+        append_text_evidence(evidence,"role_skill_heading_narrow",skill->narrow);
+        // The narrow crop can cut off a description, so the wide read must hold the name and nothing else.
+        if(skill->narrow.confidence>=.75 && heading_name(skill->narrow.text)==skill->text.text)
             return finish(Special{SpecialView::RoleSkillOverlay});
     }
 

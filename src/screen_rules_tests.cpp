@@ -223,9 +223,9 @@ void run_screen_rules_tests() {
         covenant.covenant_activation={"2/2",.749};
         classification<OrdinaryRest>(classify(covenant),"An unsure fraction was taken for a covenant popup");
         covenant.covenant_activation={};
-        covenant.role_skill_headings={TextObservation{"层数49",.75},TextObservation{}};
+        covenant.rest_role_skill.text={"层数49",.75};
         expect_special(covenant,SpecialView::CovenantOverlay,"covenant_overlay","covenant_panel_activation");
-        covenant.role_skill_headings[0]={"层数49",.749};
+        covenant.rest_role_skill.text={"层数49",.749};
         classification<OrdinaryRest>(classify(covenant),"An unsure layer count was taken for a covenant popup");
 
         auto targeting=rest;
@@ -236,12 +236,18 @@ void run_screen_rules_tests() {
         classification<OrdinaryRest>(classify(targeting),"An unsure target prompt rejected ordinary rest");
 
         auto role_skill=rest;
-        role_skill.role_skill_headings={TextObservation{"技能",.99},TextObservation{"【技能】",.96}};
+        role_skill.rest_role_skill={.text={"技能",.99},.alternate={"【技能】",.96},.narrow={}};
         expect_special(role_skill,SpecialView::RoleSkillOverlay,"role_skill_overlay","role_skill_panel_heading");
-        role_skill.role_skill_headings[1]={"【斥退】战斗经过较",.92};
+        role_skill.rest_role_skill.alternate={"【斥退】战斗经过较",.92};
         classification<OrdinaryRest>(classify(role_skill),"An enemy preview bullet was taken for a role skill heading");
-        role_skill.role_skill_headings[1]={};
+        role_skill.rest_role_skill.alternate={};
         classification<OrdinaryRest>(classify(role_skill),"Unbracketed text obscured ordinary rest");
+        role_skill.rest_role_skill.narrow={"【技能】",.75};
+        expect_special(role_skill,SpecialView::RoleSkillOverlay,"role_skill_overlay","role_skill_panel_heading");
+        role_skill.rest_role_skill.narrow={"【技能】",.749};
+        classification<OrdinaryRest>(classify(role_skill),"An unsure narrow heading obscured ordinary rest");
+        role_skill.rest_role_skill={.text={"技能战斗经过",.99},.alternate={},.narrow={"【技能】",.99}};
+        classification<OrdinaryRest>(classify(role_skill),"A description cut off by the narrow crop was taken for a heading");
 
         auto result=blank_observations();
         set(result,TextAnchor::ResultOverlay,"作战结束",.8);
@@ -315,6 +321,10 @@ void run_screen_rules_tests() {
         combat.combat_structure={3000,250,48,6};
         const auto combat_screen=classify(combat);
         classification<OrdinaryCombat>(combat_screen,"Threshold combat was not classified");
+        auto combat_skill=combat;
+        combat_skill.combat_role_skill.text={"【技能】",.75};
+        check(classification<Special>(classify(combat_skill),"The role skill panel in combat was not classified").view==
+            SpecialView::RoleSkillOverlay,"The role skill panel in combat got another view");
         check_text(reason_name(OrdinaryReason::CombatStructure),
             "reviewed_combat_control_and_playfield_structure","Combat reason changed");
 

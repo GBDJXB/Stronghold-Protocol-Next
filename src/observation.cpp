@@ -387,9 +387,10 @@ TextObservation read_covenant_activation(const ReferenceView& view,NeuralTextRec
     return general.read(image,best_x+122,best_y+77,225,37);
 }
 
-std::array<TextObservation,2> read_role_skill_headings(const ReferenceView& view,NeuralTextRecognizer& general) {
-    // The role panel opens immediately left of the right-docked avatar.
-    const Region search{Anchor::Right,Dock::Top,1118,180,590,205};
+// The role panel opens immediately left of the right-docked avatar.
+constexpr Region rest_role_panel{Anchor::Right,Dock::Top,1118,180,590,205};
+constexpr Region combat_role_panel{Anchor::Right,Dock::Bottom,1118,757,590,205};
+RoleSkillHeading read_role_skill_heading(const ReferenceView& view,NeuralTextRecognizer& general,Region search) {
     const auto image=view.crop(search);
     HeaderEdge best;
     int top=0,first=0;
@@ -406,7 +407,10 @@ std::array<TextObservation,2> read_role_skill_headings(const ReferenceView& view
     // A scaled border can cover more than one row. The alternate crop
     // preserves brackets when OCR drops them near the edge of the main crop.
     auto alternate=first==top ? TextObservation{} : general.read(image,46,first+77,347,37);
-    return {std::move(primary),std::move(alternate)};
+    // The wide crop can lose the faint brackets while the panel fades.
+    auto narrow=primary.confidence>=.95 && !primary.text.starts_with("【") && !primary.text.starts_with("[")
+        ? general.read(image,40,top+72,200,37) : TextObservation{};
+    return {std::move(primary),std::move(alternate),std::move(narrow)};
 }
 
 struct TextRegion { const char* name; Region region; };
@@ -468,7 +472,8 @@ ScreenObservations observe(const ReferenceView& view, OcrModels& models) {
         result.text[index]=read_crop(general,view,text_regions[index].region);
     });
     result.covenant_activation=read_covenant_activation(view,general);
-    result.role_skill_headings=read_role_skill_headings(view,general);
+    result.rest_role_skill=read_role_skill_heading(view,general,rest_role_panel);
+    result.combat_role_skill=read_role_skill_heading(view,general,combat_role_panel);
     result.combat_structure=count_combat_structure(view);
     result.transition_flare=count_transition_flare(view);
     result.phase_pill=count_phase_pill(view);
